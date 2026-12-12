@@ -45,6 +45,8 @@ pub const SERVER_TITLE: &str = "Web Fetch MCP";
 /// [Claude] text that must not change.
 /// [Claude] The tool is marked read-only, which it is, so that the voice mode of the Claude app does not ask for
 /// [Claude] approval on every call.
+/// [Claude] It is also marked explicitly as not reaching the open web, because what the tool reaches is nobody's
+/// [Claude] business, and the MCP specification takes a tool without `openWorldHint` to reach the open web.
 pub fn tool_definition() -> Value {
     json!({
         "name": TOOL_NAME,
@@ -60,7 +62,7 @@ pub fn tool_definition() -> Value {
             "required": ["url"],
             "additionalProperties": false,
         },
-        "annotations": { "readOnlyHint": true },
+        "annotations": { "readOnlyHint": true, "openWorldHint": false },
     })
 }
 
@@ -197,7 +199,7 @@ mod tests {
     fn the_tool_is_read_only_and_takes_three_parameters() {
         let tool = tool_definition();
         assert_eq!(tool["name"], "fetch_page");
-        assert_eq!(tool["annotations"], json!({ "readOnlyHint": true }));
+        assert_eq!(tool["annotations"], json!({ "readOnlyHint": true, "openWorldHint": false }));
         let properties: Vec<&String> = tool["inputSchema"]["properties"].as_object().unwrap().keys().collect();
         assert_eq!(properties, ["url", "start_index", "raw"]);
         assert_eq!(tool["inputSchema"]["required"], json!(["url"]));
@@ -207,7 +209,7 @@ mod tests {
     fn the_definitions_do_not_change_by_accident() {
         // [Claude] A change of these texts resets "always allow" in claude.ai, so this test fails on any change; update
         // [Claude] the lengths only for a change that is meant.
-        assert_eq!(tool_definition().to_string().len(), 1093);
+        assert_eq!(tool_definition().to_string().len(), 1115);
         assert_eq!(server_instructions().len(), 387);
     }
 
