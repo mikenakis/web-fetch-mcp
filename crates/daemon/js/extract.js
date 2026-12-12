@@ -7,8 +7,7 @@
 // [Claude] click of page.rs finds them.
 // [Claude] Without `raw`, the dialogs that show are left out of the page and get a section of their own at the end, so
 // [Claude] that a cookie notice that covers the page comes after the content instead of before it.
-// [Claude] Returns a JSON text: {title, address, markdown, wholePage, count}, where count is how many numbers were given
-// [Claude] and wholePage is always true.
+// [Claude] Returns a JSON text: {title, address, markdown, count}, where count is how many numbers were given.
 function webFetchExtract(raw, firstNumber) {
   const invisible = new Set(["script", "style", "noscript", "template", "svg", "canvas", "link", "meta", "object", "embed"]);
   const clickable =
@@ -267,7 +266,6 @@ function webFetchExtract(raw, firstNumber) {
     title: document.title || "",
     address: location.href,
     markdown: markdown,
-    wholePage: true,
     count: elements.length,
   });
 }

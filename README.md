@@ -34,7 +34,7 @@ The daemon connects to the MCP server only when `WEB_FETCH_AGENT_TOKEN_COMMAND` 
 
 - Every page opened through the connector or the command line stays open in its tab until 5 minutes have passed without a call on it; every navigation of the tab, whether a click or the page itself causes it, is checked like the first load.
 - The clickable things that show (links, buttons, the labels of checkboxes and radio buttons, and elements with roles such as `button`, `tab` or `checkbox`), also in open shadow roots and in frames of the same origin, are numbered in the Markdown as `⟦12⟧`, after links and as `[button: Akkoord ⟦12⟧]` for the rest. Numbers keep growing on a page, so a number of an earlier state is refused.
-- Dialogs, and layers fixed over at least a quarter of the window (such as cookie walls), are left out of the main content and come in a last section, `Dialog on the page`.
+- Without `raw`, dialogs, and layers fixed over at least a quarter of the window (such as cookie walls), are left out of the page and come in a last section, `Dialog on the page`.
 - A click brings the tab to the front, clicks the middle of the element with a real mouse click, waits for the page to settle, and answers with the page as it is then. A tab that the click opens takes over the page.
 
 ## Deploying

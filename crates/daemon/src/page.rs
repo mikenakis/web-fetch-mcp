@@ -49,8 +49,6 @@ pub struct LoadedPage {
     /// [Claude] The HTTP status of the main document; absent when Chrome reported none.
     pub status: Option<u16>,
     pub markdown: String,
-    /// [Claude] Whether the Markdown is the whole page rather than its main content.
-    pub whole_page: bool,
 }
 
 /// [Claude] Represents the response that the main document of the tab came with.
@@ -379,7 +377,8 @@ impl OpenPage {
         Ok(result["result"]["value"].clone())
     }
 
-    /// [Claude] Extracts the page as it is now: its main content, or with `raw` the whole page.
+    /// [Claude] Extracts the page as it is now: the whole page, with its dialogs in a last section, or with `raw` where
+    /// [Claude] they stand.
     /// [Claude] Its clickable things get numbers that follow those of the latest state, and this becomes the latest
     /// [Claude] state.
     pub fn extract(&self, raw: bool) -> Result<Arc<LoadedPage>, PageError> {
@@ -399,7 +398,6 @@ impl OpenPage {
             address: extracted["address"].as_str().unwrap_or_default().to_string(),
             status,
             markdown: extracted["markdown"].as_str().unwrap_or_default().to_string(),
-            whole_page: extracted["wholePage"].as_bool().unwrap_or(true),
         });
         view.numbers = first..first + extracted["count"].as_u64().unwrap_or(0);
         view.elements_world = Some(world);
@@ -422,10 +420,10 @@ impl OpenPage {
                 return Ok(latest.clone());
             }
             if !again {
-                let (wanted, had) = if raw { ("whole page", "main content") } else { ("main content", "whole page") };
+                let (wanted, had) = if raw { ("where they stand", "in a last section") } else { ("in a last section", "where they stand") };
                 return Err(PageError::mild(format!(
-                    "The latest state of the page was extracted as its {had}; to get its {wanted}, ask for the piece \
-                     at 0 first."
+                    "The latest state of the page was extracted with its dialogs {had}; to get them {wanted}, ask for \
+                     the piece at 0 first."
                 )));
             }
         }

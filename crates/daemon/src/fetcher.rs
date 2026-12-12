@@ -180,9 +180,8 @@ pub fn answer(id: &str, page: &LoadedPage, start_index: usize) -> Result<String,
     let (text, end) = piece(&page.markdown, start_index, PIECE_CHARS);
     let more = if end < total { format!(" For more, call fetch_page again with page {id} and start_index {end}.") } else { String::new() };
     let status = page.status.map_or("unknown".to_string(), |s| s.to_string());
-    let content = if page.whole_page { "whole page" } else { "main content" };
     Ok(format!(
-        "Page: {id}\nTitle: {}\nAddress: {}\nStatus: {status}\nContent: {content}\nCharacters {start_index} to {end} of {total}.{more}\n----\n{text}",
+        "Page: {id}\nTitle: {}\nAddress: {}\nStatus: {status}\nContent: whole page\nCharacters {start_index} to {end} of {total}.{more}\n----\n{text}",
         page.title, page.address
     ))
 }
@@ -250,7 +249,6 @@ mod tests {
             address: "https://example.com/".into(),
             status: Some(200),
             markdown: format!("{}\n\n{}", "a".repeat(15_000), "b".repeat(15_000)),
-            whole_page: true,
         };
         let first = answer("p7", &page, 0).unwrap();
         assert!(first.starts_with(

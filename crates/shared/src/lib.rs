@@ -57,13 +57,13 @@ pub const SERVER_TITLE: &str = "Web Fetch MCP";
 /// [Claude] They are also marked explicitly as not reaching the open web, because what the tools reach is nobody's
 /// [Claude] business, and the MCP specification takes a tool without `openWorldHint` to reach the open web.
 pub fn tool_definitions() -> Vec<Value> {
-    let raw = json!({ "type": "boolean", "description": "true for the whole page instead of its main content. Default: false." });
+    let raw = json!({ "type": "boolean", "description": "true to leave dialogs where they stand on the page instead of in a last section under \"Dialog on the page\". Default: false." });
     let annotations = json!({ "readOnlyHint": true, "openWorldHint": false });
     vec![
         json!({
             "name": FETCH_TOOL,
             "title": FETCH_TOOL,
-            "description": "Loads a web page in a real Chrome browser on the user's home machine and returns its main content as Markdown, in pieces of up to 20,000 characters, and keeps the page open for click_page. The answer starts with the id of the page, its title, its final address, its HTTP status and which characters the piece holds. Each thing on the page that can be clicked is followed by its number, such as \u{27e6}12\u{27e7}; buttons show as [button: name \u{27e6}12\u{27e7}]. A dialog over the page, such as a cookie wall, comes last, under \"Dialog on the page\". For the next piece, call again with page and start_index set to where the piece ended. A page that answers with an error status (such as 404, or a block page) still comes back with its content.",
+            "description": "Loads a web page in a real Chrome browser on the user's home machine and returns the whole page as Markdown, in pieces of up to 20,000 characters, and keeps the page open for click_page. The answer starts with the id of the page, its title, its final address, its HTTP status and which characters the piece holds. Each thing on the page that can be clicked is followed by its number, such as \u{27e6}12\u{27e7}; buttons show as [button: name \u{27e6}12\u{27e7}]. A dialog over the page, such as a cookie wall, comes last, under \"Dialog on the page\". For the next piece, call again with page and start_index set to where the piece ended. A page that answers with an error status (such as 404, or a block page) still comes back with its content.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -320,7 +320,7 @@ mod tests {
     fn the_definitions_do_not_change_by_accident() {
         // [Claude] A change of these texts resets "always allow" in claude.ai, so this test fails on any change; update
         // [Claude] the lengths only for a change that is meant.
-        assert_eq!(Value::Array(tool_definitions()).to_string().len(), 2447);
+        assert_eq!(Value::Array(tool_definitions()).to_string().len(), 2559);
         assert_eq!(server_instructions().len(), 1022);
     }
 

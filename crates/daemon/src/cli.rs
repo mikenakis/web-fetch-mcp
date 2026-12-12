@@ -23,8 +23,8 @@ const USAGE: &str = "web-fetch-mcp daemon
 
 web-fetch-mcp fetch <url> [--raw]
     Prints what the tool fetch_page would answer for the page at <url>: a header with the id of the page, and up to
-    20,000 characters of the page as Markdown, with a number after each thing that can be clicked. With --raw, the
-    whole page instead of its main content. The daemon keeps the page open for 5 minutes after the last call.
+    20,000 characters of the page as Markdown, with a number after each thing that can be clicked. With --raw, dialogs
+    stay where they stand on the page instead of coming in a last section. The daemon keeps the page open for 5 minutes after the last call.
     Uses the Chrome of the daemon when the daemon runs; otherwise starts a Chrome of its own with the same profile,
     on the screen in DISPLAY, or without a window when DISPLAY is not set, and closes the page at once.
 
