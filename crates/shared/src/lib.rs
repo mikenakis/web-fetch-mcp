@@ -63,7 +63,7 @@ pub fn tool_definitions() -> Vec<Value> {
         json!({
             "name": FETCH_TOOL,
             "title": FETCH_TOOL,
-            "description": "Loads a web page in a real Chrome browser on the user's home machine and returns the whole page as Markdown, in pieces of up to 20,000 characters, and keeps the page open for click_page. The answer starts with the id of the page, its title, its final address, its HTTP status and which characters the piece holds. Each thing on the page that can be clicked is followed by its number, such as \u{27e6}12\u{27e7}; buttons show as [button: name \u{27e6}12\u{27e7}]. A dialog over the page, such as a cookie wall, comes last, under \"Dialog on the page\". For the next piece, call again with page and start_index set to where the piece ended. A page that answers with an error status (such as 404, or a block page) still comes back with its content.",
+            "description": "Loads a web page in a real Chrome browser on the user's home machine and returns it as Markdown, in pieces of up to 20,000 characters, and keeps the page open for click_page. The answer starts with the id of the page, its title, its final address, its HTTP status and which characters the piece holds. Each thing on the page that can be clicked is followed by its number, such as \u{27e6}12\u{27e7}; buttons show as [button: name \u{27e6}12\u{27e7}]. A dialog over the page, such as a cookie wall, comes last, under \"Dialog on the page\". For the next piece, call again with page and start_index set to where the piece ended. A page that answers with an error status (such as 404, or a block page) still comes back with its content.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -320,7 +320,7 @@ mod tests {
     fn the_definitions_do_not_change_by_accident() {
         // [Claude] A change of these texts resets "always allow" in claude.ai, so this test fails on any change; update
         // [Claude] the lengths only for a change that is meant.
-        assert_eq!(Value::Array(tool_definitions()).to_string().len(), 2559);
+        assert_eq!(Value::Array(tool_definitions()).to_string().len(), 2547);
         assert_eq!(server_instructions().len(), 1022);
     }
 

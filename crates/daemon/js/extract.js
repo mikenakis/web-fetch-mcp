@@ -1,4 +1,4 @@
-// [Claude] Turns the whole page into Markdown, inside an isolated world of the tab, after Turndown and its plugin for
+// [Claude] Turns the page into Markdown, inside an isolated world of the tab, after Turndown and its plugin for
 // [Claude] GitHub-flavored Markdown, which page.rs puts before this script in the same function.
 // [Claude] The isolated world shares the DOM of the page but not its JavaScript, so the scripts of the page can neither
 // [Claude] see these scripts nor change the functions they use.

@@ -377,8 +377,7 @@ impl OpenPage {
         Ok(result["result"]["value"].clone())
     }
 
-    /// [Claude] Extracts the page as it is now: the whole page, with its dialogs in a last section, or with `raw` where
-    /// [Claude] they stand.
+    /// [Claude] Extracts the page as it is now, with its dialogs in a last section, or with `raw` where they stand.
     /// [Claude] Its clickable things get numbers that follow those of the latest state, and this becomes the latest
     /// [Claude] state.
     pub fn extract(&self, raw: bool) -> Result<Arc<LoadedPage>, PageError> {

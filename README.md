@@ -27,7 +27,7 @@ The daemon connects to the MCP server only when `WEB_FETCH_AGENT_TOKEN_COMMAND` 
 2. A tab is opened in the foreground, and every document request of the tab (the page, its frames, every redirect) is paused and checked the same way.
 3. After the load event, the page counts as settled once its text has stayed the same for 3 s; at most 30 s from the start of the navigation.
 4. The address that the main document came from must be public too (against DNS rebinding).
-5. In an isolated world of the tab, Turndown turns the whole visible page into Markdown; without `raw`, dialogs such as cookie notices are left out of the page and come in a last section.
+5. In an isolated world of the tab, Turndown turns the visible page into Markdown; without `raw`, dialogs such as cookie notices are left out of the page and come in a last section.
 6. The answer is a header and up to 20,000 characters.
 
 ## Open pages and clicks
