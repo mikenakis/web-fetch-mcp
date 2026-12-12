@@ -2,7 +2,9 @@
 //! [Claude] Cloudflare over the WebSocket of the server link, and by the command line through an owner-only Unix socket
 //! [Claude] in the state folder:
 //!
-//!   POST /fetch {url, startIndex, raw}   the answer of fetch_page: {text}, or {error}
+//!   POST /fetch {url, raw}               opens the page at url: the answer of fetch_page, {text}, or {error}
+//!   POST /fetch {page, startIndex, raw}  the answer of fetch_page for a piece of the open page
+//!   POST /click {page, element, raw}     the answer of click_page
 //!   GET  /health                         {chrome, server}: whether Chrome runs, and whether there is a server link
 //!   POST /restarting                     closes the server link for a restart, so that the MCP server holds calls
 
@@ -81,7 +83,7 @@ pub fn run() -> Result<(), String> {
         },
         log.clone(),
     );
-    let fetcher = Arc::new(Fetcher::new(browser.clone(), AddressPolicy::default(), LIMITS));
+    let fetcher = Fetcher::new(browser.clone(), AddressPolicy::default(), LIMITS);
     let link: SharedLink = Arc::new(Mutex::new(None));
     let (handler_fetcher, handler_log, handler_link) = (fetcher.clone(), log.clone(), link.clone());
     ipc::serve(
@@ -122,24 +124,29 @@ pub fn run() -> Result<(), String> {
 fn handle(fetcher: &Fetcher, log: &Log, link: &SharedLink, request: Request, _caller: &Caller) -> Reply {
     match (request.method.as_str(), request.path.as_str()) {
         ("POST", "/fetch") => {
-            let Some(url) = request.body.get("url").and_then(Value::as_str) else {
-                return Reply::new(400, json!({ "error": "The call has no url." }));
+            let body = &request.body;
+            let start_index = body.get("startIndex").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let raw = body.get("raw").and_then(Value::as_bool).unwrap_or(false);
+            let (what, result) = match (body.get("page").and_then(Value::as_str), body.get("url").and_then(Value::as_str)) {
+                (Some(page), _) => (format!("piece {start_index} of {page} (raw {raw})"), timed(|| fetcher.piece(page, start_index, raw))),
+                (None, Some(_)) if start_index > 0 => {
+                    return Reply::new(400, json!({ "error": "A later piece is asked for by the id of the page, not by its address." }));
+                }
+                (None, Some(url)) => (format!("opening {url} (raw {raw})"), timed(|| fetcher.open(url, raw))),
+                (None, None) => return Reply::new(400, json!({ "error": "The call has neither a url nor a page." })),
             };
-            let start_index = request.body.get("startIndex").and_then(Value::as_u64).unwrap_or(0) as usize;
-            let raw = request.body.get("raw").and_then(Value::as_bool).unwrap_or(false);
-            let started = Instant::now();
-            let result = fetcher.fetch(url, start_index, raw);
-            let seconds = started.elapsed().as_secs_f32();
-            match result {
-                Ok(text) => {
-                    log(&format!("fetched {url} (start {start_index}, raw {raw}) in {seconds:.1} s"));
-                    Reply::new(200, json!({ "text": text }))
-                }
-                Err(error) => {
-                    log(&format!("fetching {url} (start {start_index}, raw {raw}) failed in {seconds:.1} s: {error}"));
-                    Reply::new(422, json!({ "error": error }))
-                }
-            }
+            reply(log, &what, result)
+        }
+        ("POST", "/click") => {
+            let body = &request.body;
+            let (Some(page), Some(element)) =
+                (body.get("page").and_then(Value::as_str), body.get("element").and_then(Value::as_u64))
+            else {
+                return Reply::new(400, json!({ "error": "The call needs a page and the number of an element." }));
+            };
+            let raw = body.get("raw").and_then(Value::as_bool).unwrap_or(false);
+            let result = timed(|| fetcher.click(page, element, raw));
+            reply(log, &format!("clicking {element} on {page} (raw {raw})"), result)
         }
         ("GET", "/health") => {
             Reply::new(200, json!({ "chrome": fetcher.browser().is_running(), "server": link.lock().unwrap().is_some() }))
@@ -152,5 +159,25 @@ fn handle(fetcher: &Fetcher, log: &Log, link: &SharedLink, request: Request, _ca
             Reply::new(200, json!({}))
         }
         _ => Reply::new(404, json!({ "error": format!("No such request: {} {}", request.method, request.path) })),
+    }
+}
+
+fn timed(call: impl FnOnce() -> Result<String, String>) -> (Result<String, String>, f32) {
+    let started = Instant::now();
+    let result = call();
+    (result, started.elapsed().as_secs_f32())
+}
+
+/// [Claude] Logs what a call did and how long it took, and returns its reply.
+fn reply(log: &Log, what: &str, (result, seconds): (Result<String, String>, f32)) -> Reply {
+    match result {
+        Ok(text) => {
+            log(&format!("{what}: done in {seconds:.1} s"));
+            Reply::new(200, json!({ "text": text }))
+        }
+        Err(error) => {
+            log(&format!("{what}: failed in {seconds:.1} s: {error}"));
+            Reply::new(422, json!({ "error": error }))
+        }
     }
 }

@@ -125,7 +125,7 @@ fn pages_load_as_markdown_and_private_addresses_are_refused() {
         },
         Arc::new(|_: &str| {}),
     );
-    let limits = Limits { page: Duration::from_secs(20), settled: Duration::from_secs(1), poll: Duration::from_millis(250) };
+    let limits = Limits { page: Duration::from_secs(20), settled: Duration::from_secs(2), poll: Duration::from_millis(250) };
     let fetcher = Fetcher::new(browser.clone(), AddressPolicy { allowed_loopback_ports: vec![port] }, limits);
 
     let answer = fetcher.fetch(&format!("{base}/article"), 0, false).unwrap();

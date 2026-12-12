@@ -3,6 +3,8 @@
 //! [Claude] JSON text ended by a NUL byte.
 //! [Claude] The tabs are reached as flat sessions (`Target.attachToTarget` with `flatten`), so that every message of
 //! [Claude] every tab goes through the one pipe, marked with its `sessionId`.
+//! [Claude] Events of the browser itself, which come without a `sessionId`, go to the subscription of the session
+//! [Claude] `BROWSER_SESSION`.
 
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -13,9 +15,14 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+/// [Claude] Is the name under which the events of the browser itself, such as `Target.attachedToTarget`, are subscribed.
+pub const BROWSER_SESSION: &str = "";
+
 /// [Claude] Represents an event of a session, such as `Page.loadEventFired`.
 #[derive(Clone, Debug)]
 pub struct Event {
+    /// [Claude] The session that the event came from; `BROWSER_SESSION` for events of the browser itself.
+    pub session: String,
     pub method: String,
     pub params: Value,
 }
@@ -84,13 +91,14 @@ impl Cdp {
             let _ = sender.send(reply);
             return;
         }
-        let (Some(method), Some(session)) =
-            (message.get("method").and_then(Value::as_str), message.get("sessionId").and_then(Value::as_str))
-        else {
-            return;
-        };
+        let Some(method) = message.get("method").and_then(Value::as_str) else { return };
+        let session = message.get("sessionId").and_then(Value::as_str).unwrap_or(BROWSER_SESSION);
         if let Some(sender) = self.sessions.lock().unwrap().get(session) {
-            let event = Event { method: method.to_string(), params: message.get("params").cloned().unwrap_or(Value::Null) };
+            let event = Event {
+                session: session.to_string(),
+                method: method.to_string(),
+                params: message.get("params").cloned().unwrap_or(Value::Null),
+            };
             let _ = sender.send(event);
         }
     }
@@ -131,8 +139,14 @@ impl Cdp {
     /// [Claude] Returns where the events of `session` will arrive, until `unsubscribe`.
     pub fn subscribe(&self, session: &str) -> Receiver<Event> {
         let (sender, receiver) = channel();
-        self.sessions.lock().unwrap().insert(session.to_string(), sender);
+        self.subscribe_into(session, sender);
         receiver
+    }
+
+    /// [Claude] Sends the events of `session` to `sender`, until `unsubscribe`, so that the events of several sessions
+    /// [Claude] can arrive in one place.
+    pub fn subscribe_into(&self, session: &str, sender: Sender<Event>) {
+        self.sessions.lock().unwrap().insert(session.to_string(), sender);
     }
 
     pub fn unsubscribe(&self, session: &str) {

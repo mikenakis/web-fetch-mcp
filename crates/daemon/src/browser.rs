@@ -1,15 +1,17 @@
 //! [Claude] The one Chrome of the daemon: started as a child of the daemon with a profile of its own, driven through
 //! [Claude] the pipe of `--remote-debugging-pipe`, so that no debugging port is open to other programs or to pages.
 
-use crate::cdp::Cdp;
+use crate::cdp::{BROWSER_SESSION, Cdp, Event};
 use crate::log_file::Log;
-use serde_json::json;
+use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::fs::File;
 use std::os::fd::{FromRawFd, OwnedFd};
 use std::os::unix::process::CommandExt as _;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// [Claude] The most tabs that load at once: the browser machine has 2 cores, and a third page would only slow the other two.
@@ -51,12 +53,21 @@ struct Running {
     pid: i32,
 }
 
+/// [Claude] Is the method of the event that `Browser` sends to an open page when the page opens a new tab, with the
+/// [Claude] `targetId` and the `sessionId` of the new tab in its parameters.
+/// [Claude] The new tab waits, not yet loading anything, until the page has set up its checks and lets it run.
+pub const NEW_TAB_EVENT: &str = "webFetch.newTab";
+
 /// [Claude] Represents the Chrome of the daemon, started at the first need, and the turns of the calls that use it.
 pub struct Browser {
     options: BrowserOptions,
     running: Mutex<Option<Running>>,
     tabs: Mutex<usize>,
     tab_freed: Condvar,
+    /// [Claude] Where the events of the open pages go, by the id of the tab of each, so that a tab that a page opens
+    /// [Claude] goes to that page.
+    openers: Mutex<HashMap<String, Sender<Event>>>,
+    clicking: Mutex<()>,
     log: Log,
 }
 
@@ -74,7 +85,39 @@ impl Drop for Turn<'_> {
 
 impl Browser {
     pub fn new(options: BrowserOptions, log: Log) -> Arc<Browser> {
-        Arc::new(Browser { options, running: Mutex::new(None), tabs: Mutex::new(0), tab_freed: Condvar::new(), log })
+        Arc::new(Browser {
+            options,
+            running: Mutex::new(None),
+            tabs: Mutex::new(0),
+            tab_freed: Condvar::new(),
+            openers: Mutex::new(HashMap::new()),
+            clicking: Mutex::new(()),
+            log,
+        })
+    }
+
+    /// [Claude] Sends the tabs that the tab `target` opens to `events`, as a `NEW_TAB_EVENT` followed by the events of
+    /// [Claude] the new tab, until `forget_opener`.
+    pub fn watch_opener(&self, target: &str, events: Sender<Event>) {
+        self.openers.lock().unwrap().insert(target.to_string(), events);
+    }
+
+    /// [Claude] Sends the tabs that the tab `new` opens where those of the tab `old` went, for a page whose tab is now
+    /// [Claude] `new`.
+    pub fn move_opener(&self, old: &str, new: &str) {
+        let mut openers = self.openers.lock().unwrap();
+        if let Some(events) = openers.remove(old) {
+            openers.insert(new.to_string(), events);
+        }
+    }
+
+    pub fn forget_opener(&self, target: &str) {
+        self.openers.lock().unwrap().remove(target);
+    }
+
+    /// [Claude] Returns the turn to click, which only one page has at a time, because a click needs its tab in front.
+    pub fn clicking(&self) -> MutexGuard<'_, ()> {
+        self.clicking.lock().unwrap()
     }
 
     /// [Claude] Waits for a turn to load a page, at most `TURN_WAIT`.
@@ -185,7 +228,56 @@ impl Browser {
         // [Claude] Refuse downloads, because the tool only reads pages, and an address that downloads a file would
         // [Claude] otherwise leave the file in the Downloads folder of the user.
         let _ = cdp.call(None, "Browser.setDownloadBehavior", json!({ "behavior": "deny" }), Duration::from_secs(10));
+        // [Claude] Attach to every new tab while it waits to start, so that a tab that an open page opens (a link with
+        // [Claude] `target="_blank"`, `window.open`) gets the checks of addresses before it loads anything.
+        // [Claude] The auto-attach of the session of a page is not enough, because it does not attach to the tabs that
+        // [Claude] the page opens.
+        let events = cdp.subscribe(BROWSER_SESSION);
+        let (watcher, watched) = (Arc::downgrade(self), cdp.clone());
+        std::thread::spawn(move || {
+            for event in events {
+                let Some(browser) = watcher.upgrade() else { return };
+                browser.new_target(&watched, event);
+            }
+        });
+        let _ = cdp.call(
+            None,
+            "Target.setAutoAttach",
+            json!({ "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true }),
+            Duration::from_secs(10),
+        );
         Ok(Running { cdp, pid })
+    }
+
+    /// [Claude] Hands a new tab that an open page opened over to that page; lets every other new target run as it
+    /// [Claude] would without the daemon, and detaches from it.
+    fn new_target(&self, cdp: &Cdp, event: Event) {
+        let params = &event.params;
+        if event.method != "Target.attachedToTarget" || params["waitingForDebugger"] != json!(true) {
+            return;
+        }
+        let Some(session) = params["sessionId"].as_str() else { return };
+        let info = &params["targetInfo"];
+        let opener = info["openerId"].as_str().unwrap_or_default();
+        let page = if info["type"] == "page" { self.openers.lock().unwrap().get(opener).cloned() } else { None };
+        match page {
+            Some(page) => {
+                cdp.subscribe_into(session, page.clone());
+                let event = Event {
+                    session: session.to_string(),
+                    method: NEW_TAB_EVENT.to_string(),
+                    params: json!({ "targetId": info["targetId"].clone(), "sessionId": session, "openerId": opener }),
+                };
+                if page.send(event).is_err() {
+                    cdp.unsubscribe(session);
+                    let _ = cdp.send(None, "Target.closeTarget", json!({ "targetId": info["targetId"].clone() }));
+                }
+            }
+            None => {
+                let _ = cdp.send(Some(session), "Runtime.runIfWaitingForDebugger", json!({}));
+                let _ = cdp.send(None, "Target.detachFromTarget", json!({ "sessionId": Value::from(session) }));
+            }
+        }
     }
 
     /// [Claude] Ends Chrome: asks it to close, and kills it if it is still there after a few seconds.

@@ -13,7 +13,9 @@ The daemon connects to the MCP server only when `WEB_FETCH_AGENT_TOKEN_COMMAND` 
 
 ## Commands
 
-- `web-fetch-mcp fetch <url> [--start N] [--raw]`: prints what the tool `fetch_page` would answer, through the daemon when it runs.
+- `web-fetch-mcp fetch <url> [--raw]`: prints what the tool `fetch_page` will answer once the connector has clicks: the page, kept open, under its id (`Page: p123`), with a number after each thing that can be clicked. Through the daemon when it runs.
+- `web-fetch-mcp fetch --page <id> [--start N] [--raw]`: prints a piece of the latest state of an open page, without loading anything.
+- `web-fetch-mcp click <page> <element> [--raw]`: prints what the tool `click_page` will answer: clicks the numbered thing and prints the page as it is afterwards, with new numbers.
 - `web-fetch-mcp restart`: builds the release program, closes the link of the daemon with the close code of a restart (so that the MCP server holds the calls that come in meanwhile), and restarts the service.
 - `web-fetch-mcp deploy [--script NAME] [--domain DOMAIN] [--dry-run]`: builds the MCP server and uploads it to Cloudflare through its API (no Node, no Wrangler). Needs `CLOUDFLARE_API_TOKEN` and the account id in `~/.web-fetch-mcp/cloudflare-account-id`.
 - `web-fetch-mcp deploy --secret NAME [--script NAME]`: sets a secret of the Worker from the standard input.
@@ -26,7 +28,16 @@ The daemon connects to the MCP server only when `WEB_FETCH_AGENT_TOKEN_COMMAND` 
 3. After the load event, the page counts as settled once its text has stayed the same for 3 s; at most 30 s from the start of the navigation.
 4. The address that the main document came from must be public too (against DNS rebinding).
 5. In an isolated world of the tab, Readability takes the main content (without dialogs such as cookie notices) and Turndown turns it into Markdown; with less than 500 characters of main content, or with `raw`, the whole visible page.
-6. The answer is a header and up to 20,000 characters; the last 10 pages are kept in memory for the later pieces.
+6. The answer is a header and up to 20,000 characters.
+
+The MCP server still gets the answer of `fetch_page` as it was before clicks (no page id, no numbers, the tab closed at once, the last 10 pages kept in memory for the later pieces), until phase 2 of clicks gives the connector the new definitions.
+
+## Open pages and clicks
+
+- Every page opened through the command line stays open in its tab until 5 minutes have passed without a call on it; every navigation of the tab, whether a click or the page itself causes it, is checked like the first load.
+- The clickable things that show (links, buttons, the labels of checkboxes and radio buttons, and elements with roles such as `button`, `tab` or `checkbox`), also in open shadow roots and in frames of the same origin, are numbered in the Markdown as `⟦12⟧`, after links and as `[button: Akkoord ⟦12⟧]` for the rest. Numbers keep growing on a page, so a number of an earlier state is refused.
+- Dialogs, and layers fixed over at least a quarter of the window (such as cookie walls), are left out of the main content and come in a last section, `Dialog on the page`.
+- A click brings the tab to the front, clicks the middle of the element with a real mouse click, waits for the page to settle, and answers with the page as it is then. A tab that the click opens takes over the page.
 
 ## Deploying
 

@@ -1,7 +1,9 @@
 //! [Claude] web-fetch-mcp: the command-line tool of Web Fetch MCP.
 //!
 //!   web-fetch-mcp daemon                              run the daemon (systemd runs it as the service web-fetch-mcp)
-//!   web-fetch-mcp fetch <url> [--start N] [--raw]     print what fetch_page would answer
+//!   web-fetch-mcp fetch <url> [--raw]                 print what fetch_page would answer
+//!   web-fetch-mcp fetch --page <id> [--start N] [--raw]
+//!   web-fetch-mcp click <page> <element> [--raw]      print what click_page would answer
 //!   web-fetch-mcp restart                             build the program and restart the service
 //!   web-fetch-mcp deploy [options]                    deploy the MCP server to Cloudflare (see deploy.rs)
 
@@ -19,11 +21,20 @@ const USAGE: &str = "web-fetch-mcp daemon
     Runs the daemon: keeps one Chrome running on the screen in DISPLAY, with its own profile, and loads the pages
     asked for. systemd runs it as the user service web-fetch-mcp.
 
-web-fetch-mcp fetch <url> [--start <N>] [--raw]
-    Prints what the tool fetch_page would answer for the page at <url>: a header and up to 20,000 characters of the
-    page as Markdown, starting at character <N> (default 0). With --raw, the whole page instead of its main content.
+web-fetch-mcp fetch <url> [--raw]
+    Prints what the tool fetch_page would answer for the page at <url>: a header with the id of the page, and up to
+    20,000 characters of the page as Markdown, with a number after each thing that can be clicked. With --raw, the
+    whole page instead of its main content. The daemon keeps the page open for 5 minutes after the last call.
     Uses the Chrome of the daemon when the daemon runs; otherwise starts a Chrome of its own with the same profile,
-    on the screen in DISPLAY, or without a window when DISPLAY is not set.
+    on the screen in DISPLAY, or without a window when DISPLAY is not set, and closes the page at once.
+
+web-fetch-mcp fetch --page <id> [--start <N>] [--raw]
+    Prints the piece of the open page <id> that starts at character <N> (default 0), as the page was after the last
+    call, without loading anything. Needs the daemon.
+
+web-fetch-mcp click <page> <element> [--raw]
+    Prints what the tool click_page would answer: clicks the thing numbered <element> on the open page <page>, waits
+    for the page to settle, and prints the page as it is then, with new numbers. Needs the daemon.
 
 web-fetch-mcp restart
     Builds the program (cargo build --release) and restarts the service web-fetch-mcp. The MCP server holds the calls
@@ -51,6 +62,7 @@ pub fn main(args: Vec<String>) -> i32 {
     let result = match args.first().map(String::as_str) {
         Some("daemon") => crate::daemon::run(),
         Some("fetch") => fetch(&args[1..]),
+        Some("click") => click(&args[1..]),
         Some("restart") => restart(),
         Some("deploy") => crate::deploy::run(&args[1..]),
         Some("help" | "--help" | "-h") | None => {
@@ -70,6 +82,7 @@ pub fn main(args: Vec<String>) -> i32 {
 
 fn fetch(args: &[String]) -> Result<(), String> {
     let mut url = None;
+    let mut page = None;
     let mut start_index = 0usize;
     let mut raw = false;
     let mut args = args.iter();
@@ -82,24 +95,34 @@ fn fetch(args: &[String]) -> Result<(), String> {
                     .and_then(|n| n.parse().ok())
                     .ok_or("--start needs a number of characters.")?;
             }
+            "--page" => page = Some(args.next().ok_or("--page needs the id of a page.")?.clone()),
             _ if url.is_none() && !arg.starts_with("--") => url = Some(arg.clone()),
             _ => return Err(format!("Unexpected argument: {arg}")),
         }
     }
-    let url = url.ok_or("fetch needs the address of a page.")?;
+    let body = match (&page, &url) {
+        (Some(page), None) => json!({ "page": page, "startIndex": start_index, "raw": raw }),
+        (None, Some(url)) if start_index == 0 => json!({ "url": url, "raw": raw }),
+        (None, Some(_)) => return Err("--start goes with --page: a later piece is asked for by the id of the page.".to_string()),
+        (Some(_), Some(_)) => return Err("fetch takes either an address or --page, not both.".to_string()),
+        (None, None) => return Err("fetch needs the address of a page, or --page.".to_string()),
+    };
     let socket = paths::socket_path(&paths::state_dir());
-    let text = match ipc::call(&socket, "POST", "/fetch", Some(&json!({ "url": url, "startIndex": start_index, "raw": raw }))) {
+    let text = match ipc::call(&socket, "POST", "/fetch", Some(&body)) {
         Ok(reply) => reply["text"].as_str().unwrap_or_default().to_string(),
         Err(CallError::Refused(_, message)) => return Err(message),
         Err(CallError::Io(e)) => return Err(format!("The daemon failed to answer: {e}")),
-        Err(CallError::NotRunning) => fetch_here(&url, start_index, raw)?,
+        Err(CallError::NotRunning) => match url {
+            Some(url) => fetch_here(&url, raw)?,
+            None => return Err("The daemon doesn't run, so there are no open pages.".to_string()),
+        },
     };
     println!("{text}");
     Ok(())
 }
 
 /// [Claude] Loads the page with a Chrome of this command, for when the daemon doesn't run.
-fn fetch_here(url: &str, start_index: usize, raw: bool) -> Result<String, String> {
+fn fetch_here(url: &str, raw: bool) -> Result<String, String> {
     let log: crate::log_file::Log = Arc::new(|line: &str| eprintln!("{line}"));
     let browser = Browser::new(
         BrowserOptions {
@@ -112,9 +135,36 @@ fn fetch_here(url: &str, start_index: usize, raw: bool) -> Result<String, String
         log,
     );
     let fetcher = Fetcher::new(browser.clone(), AddressPolicy::default(), LIMITS);
-    let result = fetcher.fetch(url, start_index, raw);
+    let result = fetcher.open(url, raw);
+    fetcher.close_all();
     browser.shutdown();
     result
+}
+
+fn click(args: &[String]) -> Result<(), String> {
+    let mut raw = false;
+    let mut words = Vec::new();
+    for arg in args {
+        match arg.as_str() {
+            "--raw" => raw = true,
+            _ if !arg.starts_with("--") => words.push(arg.as_str()),
+            _ => return Err(format!("Unexpected argument: {arg}")),
+        }
+    }
+    let [page, element] = words[..] else {
+        return Err("click needs the id of a page and the number of an element.".to_string());
+    };
+    let element: u64 = element.parse().map_err(|_| format!("{element} is not the number of an element."))?;
+    let socket = paths::socket_path(&paths::state_dir());
+    match ipc::call(&socket, "POST", "/click", Some(&json!({ "page": page, "element": element, "raw": raw }))) {
+        Ok(reply) => {
+            println!("{}", reply["text"].as_str().unwrap_or_default());
+            Ok(())
+        }
+        Err(CallError::Refused(_, message)) => Err(message),
+        Err(CallError::Io(e)) => Err(format!("The daemon failed to answer: {e}")),
+        Err(CallError::NotRunning) => Err("The daemon doesn't run, so there are no open pages.".to_string()),
+    }
 }
 
 fn restart() -> Result<(), String> {
