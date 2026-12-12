@@ -130,9 +130,9 @@ fn pages_load_as_markdown_and_private_addresses_are_refused() {
 
     let answer = fetcher.open(&format!("{base}/article"), false).unwrap();
     assert!(answer.starts_with("Page: p"), "{answer}");
-    assert!(answer.contains(&format!("\nTitle: The article\nAddress: {base}/article\nStatus: 200\nContent: main content\n")), "{answer}");
+    assert!(answer.contains(&format!("\nTitle: The article\nAddress: {base}/article\nStatus: 200\nContent: whole page\n")), "{answer}");
     assert!(answer.contains("Paragraph 7 of the article"), "{answer}");
-    assert!(!answer.contains("Footer links") && !answer.contains("Hidden text"), "{answer}");
+    assert!(answer.contains("Footer links") && !answer.contains("Hidden text"), "{answer}");
 
     let answer = fetcher.open(&format!("{base}/article"), true).unwrap();
     assert!(answer.contains("Content: whole page") && answer.contains("Footer links"), "{answer}");

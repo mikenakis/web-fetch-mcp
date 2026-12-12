@@ -250,11 +250,11 @@ mod tests {
             address: "https://example.com/".into(),
             status: Some(200),
             markdown: format!("{}\n\n{}", "a".repeat(15_000), "b".repeat(15_000)),
-            whole_page: false,
+            whole_page: true,
         };
         let first = answer("p7", &page, 0).unwrap();
         assert!(first.starts_with(
-            "Page: p7\nTitle: T\nAddress: https://example.com/\nStatus: 200\nContent: main content\nCharacters 0 to 15002 of 30002. For more, call fetch_page again with page p7 and start_index 15002.\n----\n"
+            "Page: p7\nTitle: T\nAddress: https://example.com/\nStatus: 200\nContent: whole page\nCharacters 0 to 15002 of 30002. For more, call fetch_page again with page p7 and start_index 15002.\n----\n"
         ), "{first}");
         let second = answer("p7", &page, 15002).unwrap();
         assert!(second.contains("Characters 15002 to 30002 of 30002.\n----\nbbb"));

@@ -30,13 +30,9 @@ pub struct Limits {
 pub const LIMITS: Limits =
     Limits { page: Duration::from_secs(30), settled: Duration::from_secs(3), poll: Duration::from_millis(500) };
 
-/// [Claude] The least text that Readability must find for its main content to be taken instead of the whole page.
-pub const MIN_MAIN_CONTENT_CHARS: usize = 500;
-
 /// [Claude] How long one command to Chrome may take, apart from the navigation.
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
 
-const READABILITY: &str = include_str!(concat!(env!("OUT_DIR"), "/readability.js"));
 const TURNDOWN: &str = include_str!(concat!(env!("OUT_DIR"), "/turndown.js"));
 const TURNDOWN_GFM: &str = include_str!(concat!(env!("OUT_DIR"), "/turndown-plugin-gfm.js"));
 const EXTRACT: &str = include_str!("../js/extract.js");
@@ -701,10 +697,10 @@ const CLICK_SCRIPT: &str = r#"(function (number) {
   return { x: x, y: y };
 })"#;
 
-/// [Claude] Returns the script that extracts the page: Readability, Turndown and its plugin, and extract.js in one
+/// [Claude] Returns the script that extracts the page: Turndown and its plugin, and extract.js in one
 /// [Claude] function, so that their names stay inside it.
 fn extraction_script(raw: bool, first: u64) -> String {
     format!(
-        "(function () {{\n{READABILITY}\n{TURNDOWN}\n{TURNDOWN_GFM}\n{EXTRACT}\nreturn webFetchExtract({raw}, {MIN_MAIN_CONTENT_CHARS}, {first});\n}})()"
+        "(function () {{\n{TURNDOWN}\n{TURNDOWN_GFM}\n{EXTRACT}\nreturn webFetchExtract({raw}, {first});\n}})()"
     )
 }

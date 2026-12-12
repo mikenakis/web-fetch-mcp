@@ -1,5 +1,5 @@
-//! [Claude] Downloads the scripts that turn a page into Markdown (Mozilla Readability, Turndown and its plugin for
-//! [Claude] GitHub-flavored Markdown) from the npm registry, at pinned versions, checks each package against its SHA-512,
+//! [Claude] Downloads the scripts that turn a page into Markdown (Turndown and its plugin for GitHub-flavored
+//! [Claude] Markdown) from the npm registry, at pinned versions, checks each package against its SHA-512,
 //! [Claude] and puts the one file of each that the program needs into the output folder of the build, where `page.rs`
 //! [Claude] includes it.
 
@@ -20,12 +20,6 @@ struct Package {
 }
 
 const PACKAGES: &[Package] = &[
-    Package {
-        tarball: "https://registry.npmjs.org/@mozilla/readability/-/readability-0.6.0.tgz",
-        integrity: "sha512-juG5VWh4qAivzTAeMzvY9xs9HY5rAcr2E4I7tiSSCokRFi7XIZCAu92ZkSTsIj1OPceCifL3cpfteP3pDT9/QQ==",
-        file: "package/Readability.js",
-        output: "readability.js",
-    },
     Package {
         tarball: "https://registry.npmjs.org/turndown/-/turndown-7.2.5.tgz",
         integrity: "sha512-EKZvCCFHh8sWttpAMs10U6niZFJ2cpz8LkCPlylxoG4JcHF50J7EHnnBW3AY1qXtUMu7kDjCp7dnggB1sIbqEQ==",

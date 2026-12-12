@@ -1,13 +1,15 @@
-// [Claude] Turns the page into Markdown, inside an isolated world of the tab, after Readability, Turndown and its plugin
-// [Claude] for GitHub-flavored Markdown, which page.rs puts before this script in the same function.
+// [Claude] Turns the whole page into Markdown, inside an isolated world of the tab, after Turndown and its plugin for
+// [Claude] GitHub-flavored Markdown, which page.rs puts before this script in the same function.
 // [Claude] The isolated world shares the DOM of the page but not its JavaScript, so the scripts of the page can neither
 // [Claude] see these scripts nor change the functions they use.
 // [Claude] Every clickable thing that shows gets a number, counting from `firstNumber`, written after it in the
 // [Claude] Markdown as ⟦12⟧, and the elements are kept in `globalThis.webFetchElements` of the isolated world, where the
-// [Claude] click of page.rs finds them; the dialogs that the main content leaves out get a section of their own at the
-// [Claude] end.
-// [Claude] Returns a JSON text: {title, address, markdown, wholePage, count}, where count is how many numbers were given.
-function webFetchExtract(raw, minMainContentChars, firstNumber) {
+// [Claude] click of page.rs finds them.
+// [Claude] Without `raw`, the dialogs that show are left out of the page and get a section of their own at the end, so
+// [Claude] that a cookie notice that covers the page comes after the content instead of before it.
+// [Claude] Returns a JSON text: {title, address, markdown, wholePage, count}, where count is how many numbers were given
+// [Claude] and wholePage is always true.
+function webFetchExtract(raw, firstNumber) {
   const invisible = new Set(["script", "style", "noscript", "template", "svg", "canvas", "link", "meta", "object", "embed"]);
   const clickable =
     "a[href], button, input[type=button], input[type=submit], input[type=reset], input[type=image], summary, " +
@@ -45,11 +47,9 @@ function webFetchExtract(raw, minMainContentChars, firstNumber) {
     return box.width > 0 && box.height > 0;
   }
 
-  // [Claude] Returns whether an element is a dialog, such as the cookie notice that covers bol.com, which Readability
-  // [Claude] would otherwise take for the main content, because it is the longest text that is all in one place.
-  // [Claude] A layer fixed over at least a quarter of the window counts as a dialog too, because cookie
-  // [Claude] walls such as the one of Buienradar are such layers without saying that they are dialogs, and Readability
-  // [Claude] would otherwise take the text of the wall for the main content and leave out its buttons.
+  // [Claude] Returns whether an element is a dialog, such as the cookie notice that covers bol.com.
+  // [Claude] A layer fixed over at least a quarter of the window counts as a dialog too, because cookie walls such as
+  // [Claude] the one of Buienradar are such layers without saying that they are dialogs.
   function isDialog(element) {
     if (element.matches(dialogs)) return true;
     if (element === document.body || element === document.documentElement) return false;
@@ -250,30 +250,11 @@ function webFetchExtract(raw, minMainContentChars, firstNumber) {
 
   const body = document.body || document.documentElement;
   number(body);
-  let markdown = "";
-  let wholePage = true;
+  const copy = visibleCopy(body, !raw);
+  let markdown = copy ? turndown.turndown(copy) : "";
   if (!raw) {
-    try {
-      // [Claude] Give Readability only what shows, without dialogs, rather than the whole document.
-      const doc = document.cloneNode(false);
-      doc.appendChild(doc.importNode(document.documentElement, false));
-      doc.documentElement.appendChild(doc.importNode(visibleCopy(body, true) || document.createElement("body"), true));
-      const article = new Readability(doc).parse();
-      if (article && article.content && (article.textContent || "").trim().length >= minMainContentChars) {
-        markdown = turndown.turndown(article.content);
-        wholePage = false;
-      }
-    } catch (e) {
-      // [Claude] Fall back to the whole page, as when Readability finds nothing.
-    }
-  }
-  if (wholePage) {
-    const copy = visibleCopy(body, !raw);
-    markdown = copy ? turndown.turndown(copy) : "";
-  }
-  if (!raw) {
-    // [Claude] Add the dialogs that show, outermost only, because the main content leaves them out, and a cookie
-    // [Claude] notice that covers the page is something to click.
+    // [Claude] Add the dialogs that show, outermost only, because the page above leaves them out, and a cookie notice
+    // [Claude] that covers the page is something to click.
     const shown = deepAll(document, (d) => isDialog(d) && shows(d)).filter((d) => !inDialog(d));
     const copies = shown.map((d) => visibleCopy(d, false)).filter((copy) => copy);
     const texts = copies.map((copy) => turndown.turndown(copy).trim()).filter((text) => text);
@@ -286,7 +267,7 @@ function webFetchExtract(raw, minMainContentChars, firstNumber) {
     title: document.title || "",
     address: location.href,
     markdown: markdown,
-    wholePage: wholePage,
+    wholePage: true,
     count: elements.length,
   });
 }
