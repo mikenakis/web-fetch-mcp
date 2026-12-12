@@ -1,0 +1,35 @@
+[package]
+name = "web-fetch-mcp-server"
+description = "The MCP server of Web Fetch MCP: a Cloudflare Worker in WebAssembly with the Durable Object Relay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+# [Claude] rlib lets `cargo test` build the tests on the host; the Worker uses the cdylib.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+web-fetch-shared.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+base64 = "0.23"
+url = "2"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+worker = "0.9"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["console", "FormData", "Headers", "Request", "Response", "ResponseInit", "WebSocket"] }
+serde-wasm-bindgen = "0.6"
+futures-channel = "0.3"
+
+[dev-dependencies]
+futures-executor = "0.3"
+
+[lints]
+workspace = true

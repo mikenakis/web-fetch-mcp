@@ -1,8 +1,10 @@
-# [Claude] Web Fetch MCP: the program that runs on the browser machine (daemon, command-line tool, deploy tool), and, from phase 2 of
-# [Claude] the build on, the shared protocol and the MCP server on Cloudflare.
+# [Claude] Web Fetch MCP: the program that runs on the browser machine (daemon, command-line tool, deploy tool), what it shares with
+# [Claude] the MCP server (the tool and the messages), and the MCP server on Cloudflare.
 [workspace]
 resolver = "3"
-members = ["crates/daemon"]
+members = ["crates/shared", "crates/daemon", "crates/mcp-server"]
+# [Claude] The MCP server builds only for WebAssembly, so a plain `cargo build` or `cargo test` leaves it out.
+default-members = ["crates/shared", "crates/daemon"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,7 +13,12 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+# [Claude] preserve_order keeps the keys of a JSON object in the order they were inserted, because the tool definition
+# [Claude] that Claude sees must not change its order.
 serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+web-fetch-shared = { path = "crates/shared" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

@@ -13,3 +13,12 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component clippy
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+  # [Claude] The MCP server builds only for WebAssembly, outside the default members of the workspace, so it gets a job
+  # [Claude] of its own: its pure modules are tested on the host, and Clippy checks it for WebAssembly.
+  mcp-server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy --target wasm32-unknown-unknown
+      - run: cargo test -p web-fetch-mcp-server
+      - run: cargo clippy -p web-fetch-mcp-server --target wasm32-unknown-unknown -- -D warnings

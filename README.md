@@ -6,12 +6,17 @@
 
 - **Daemon** (`crates/daemon`, the program `web-fetch-mcp`): the systemd user service `web-fetch-mcp` on the browser machine (`deploy/web-fetch-mcp.service`). It keeps one Chrome running, headed, on the virtual screen `:2`, with the profile `~/.local/share/web-fetch-mcp/chrome-profile`, driven over `--remote-debugging-pipe` (no debugging port). Its state and log are in `~/.web-fetch-mcp`.
 - **Virtual screen** `:2`: the user service `web-fetch-screen` (`deploy/web-fetch-screen.service`, `bin/web-fetch-screen`), Xvnc with Openbox, VNC at `port 5902` on the tailnet only. Through it the user watches the Chrome of the daemon, signs it in to sites, and accepts cookie walls (such as the DPG Media wall of Tweakers and Buienradar).
-- **MCP server** on Cloudflare: not built yet (phase 2).
+- **MCP server** on Cloudflare (`crates/mcp-server`, copied from Voice Control MCP and cut down): the Worker `web-fetch-mcp`, to be served at `https://web-fetch.example.com` (phase 3), with its test copy `web-fetch-mcp-test` at `https://web-fetch-test.example.com`. Rust compiled to WebAssembly, around `entry.js`, which runs `@cloudflare/workers-oauth-provider`. `/mcp` is the MCP endpoint with its one tool, `fetch_page` (OAuth 2.1, GitHub sign-in, only the GitHub ids in `ALLOWED_GITHUB_IDS`); `/agent` is the WebSocket of the daemon (the agent token); `/health` (open) says whether the daemon is connected, when it was last seen, and whether its Chrome runs. The Durable Object `Relay` holds the WebSocket of the daemon and forwards each call to it; it waits 90 s for an answer, and holds calls for up to 30 s while the daemon restarts.
+- **What both share** (`crates/shared`): the definition of `fetch_page`, the instructions of the server, and the messages over the WebSocket. claude.ai resets "always allow" whenever the definition or the instructions change, so they are fixed text; a test fails on any change.
+
+The daemon connects to the MCP server only when `WEB_FETCH_AGENT_TOKEN_COMMAND` is set (in the service file, to `cat ~/.web-fetch-mcp/agent-token`); otherwise it serves only the command line. `WEB_FETCH_SERVER` points it at another MCP server, such as the test copy.
 
 ## Commands
 
 - `web-fetch-mcp fetch <url> [--start N] [--raw]`: prints what the tool `fetch_page` would answer, through the daemon when it runs.
-- `web-fetch-mcp restart`: builds the release program and restarts the service.
+- `web-fetch-mcp restart`: builds the release program, closes the link of the daemon with the close code of a restart (so that the MCP server holds the calls that come in meanwhile), and restarts the service.
+- `web-fetch-mcp deploy [--script NAME] [--domain DOMAIN] [--dry-run]`: builds the MCP server and uploads it to Cloudflare through its API (no Node, no Wrangler). Needs `CLOUDFLARE_API_TOKEN` and the account id in `~/.web-fetch-mcp/cloudflare-account-id`.
+- `web-fetch-mcp deploy --secret NAME [--script NAME]`: sets a secret of the Worker from the standard input.
 - `web-fetch-mcp daemon`: what the service runs.
 
 ## How a page is loaded
@@ -23,6 +28,15 @@
 5. In an isolated world of the tab, Readability takes the main content (without dialogs such as cookie notices) and Turndown turns it into Markdown; with less than 500 characters of main content, or with `raw`, the whole visible page.
 6. The answer is a header and up to 20,000 characters; the last 10 pages are kept in memory for the later pieces.
 
+## Deploying
+
+```sh
+CLOUDFLARE_API_TOKEN=$(cat ~/.cloudflare-api-token) target/release/web-fetch-mcp deploy
+cat ~/.web-fetch-mcp/agent-token | CLOUDFLARE_API_TOKEN=$(cat ~/.cloudflare-api-token) target/release/web-fetch-mcp deploy --secret AGENT_TOKEN
+```
+
+Secrets of the Worker: `AGENT_TOKEN`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `ALLOWED_GITHUB_IDS`. The test copy (`--script web-fetch-mcp-test --domain web-fetch-test.example.com`) has dummy GitHub settings, a dummy agent token, and also `TEST_MCP_TOKEN`: a call of `/mcp` with `Authorization: Bearer <TEST_MCP_TOKEN>` passes as the first id of `ALLOWED_GITHUB_IDS`, so that the MCP endpoint can be tried end to end without a GitHub sign-in. Never set `TEST_MCP_TOKEN` on the real Worker. To try the test copy, run a second daemon with its own `WEB_FETCH_STATE_DIR` and `WEB_FETCH_PROFILE_DIR`, `WEB_FETCH_SERVER=wss://web-fetch-test.example.com/agent`, and `WEB_FETCH_AGENT_TOKEN_COMMAND` printing the dummy agent token.
+
 ## Building and testing
 
-`cargo test` runs the tests, including a real Chrome without a window against pages served by the test on the loopback address. `cargo clippy --all-targets -- -D warnings` must pass.
+`cargo test` runs the tests of the daemon and the shared crate, including a real Chrome without a window against pages served by the test on the loopback address, and the server link against a WebSocket server of the test. `cargo test -p web-fetch-mcp-server` runs the tests of the MCP server on the host. `cargo clippy --all-targets -- -D warnings` and `cargo clippy -p web-fetch-mcp-server --target wasm32-unknown-unknown -- -D warnings` must pass.

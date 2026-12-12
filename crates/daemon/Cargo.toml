@@ -15,7 +15,16 @@ name = "web-fetch-mcp"
 path = "src/main.rs"
 
 [dependencies]
+web-fetch-shared.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+base64 = "0.23"
+uuid = { version = "1", features = ["v4"] }
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
+tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum", "std", "tls12"] }
+flate2 = "1"
+tar = "0.4"
 url = "2"
 libc = "0.2"
 interprocess = "2"
@@ -23,7 +32,7 @@ humantime = "2"
 
 [build-dependencies]
 ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
-sha2 = "0.10"
+sha2.workspace = true
 base64 = "0.23"
 flate2 = "1"
 tar = "0.4"

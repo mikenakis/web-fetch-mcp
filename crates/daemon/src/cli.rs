@@ -3,6 +3,7 @@
 //!   web-fetch-mcp daemon                              run the daemon (systemd runs it as the service web-fetch-mcp)
 //!   web-fetch-mcp fetch <url> [--start N] [--raw]     print what fetch_page would answer
 //!   web-fetch-mcp restart                             build the program and restart the service
+//!   web-fetch-mcp deploy [options]                    deploy the MCP server to Cloudflare (see deploy.rs)
 
 use crate::address::AddressPolicy;
 use crate::browser::{Browser, BrowserOptions};
@@ -25,12 +26,25 @@ web-fetch-mcp fetch <url> [--start <N>] [--raw]
     on the screen in DISPLAY, or without a window when DISPLAY is not set.
 
 web-fetch-mcp restart
-    Builds the program (cargo build --release) and restarts the service web-fetch-mcp.
+    Builds the program (cargo build --release) and restarts the service web-fetch-mcp. The MCP server holds the calls
+    that come in meanwhile, for up to 30 seconds.
+
+web-fetch-mcp deploy [--script <NAME>] [--domain <DOMAIN>] [--dry-run]
+    Builds the MCP server and deploys it to Cloudflare as the Worker <NAME> (default: web-fetch-mcp) on <DOMAIN>
+    (default: web-fetch.example.com). Needs CLOUDFLARE_API_TOKEN, and CLOUDFLARE_ACCOUNT_ID or the file
+    cloudflare-account-id in the state folder.
+
+web-fetch-mcp deploy --secret <NAME> [--script <NAME>]
+    Sets the secret <NAME> of the Worker to the first line of the standard input.
 
 Environment:
   WEB_FETCH_STATE_DIR     The state folder (default: ~/.web-fetch-mcp): the log, and the socket of the daemon.
   WEB_FETCH_PROFILE_DIR   The profile of Chrome (default: ~/.local/share/web-fetch-mcp/chrome-profile).
-  WEB_FETCH_CHROME        The program of Chrome (default: google-chrome).";
+  WEB_FETCH_CHROME        The program of Chrome (default: google-chrome).
+  WEB_FETCH_AGENT_TOKEN_COMMAND
+                          A command that prints the agent token, with which the daemon connects to the MCP server.
+                          Without it, the daemon serves only the command line.
+  WEB_FETCH_SERVER        The agent endpoint of the MCP server (default: wss://web-fetch.example.com/agent).";
 
 /// [Claude] Runs the command line `args` and returns the exit code.
 pub fn main(args: Vec<String>) -> i32 {
@@ -38,6 +52,7 @@ pub fn main(args: Vec<String>) -> i32 {
         Some("daemon") => crate::daemon::run(),
         Some("fetch") => fetch(&args[1..]),
         Some("restart") => restart(),
+        Some("deploy") => crate::deploy::run(&args[1..]),
         Some("help" | "--help" | "-h") | None => {
             println!("{USAGE}");
             Ok(())
@@ -111,6 +126,15 @@ fn restart() -> Result<(), String> {
         .map_err(|e| format!("cargo can't be started: {e}"))?;
     if !built.success() {
         return Err("The build failed, so the service was not restarted.".to_string());
+    }
+    // [Claude] Close the server link of the running daemon with the close code of a restart first, so that the MCP
+    // [Claude] server holds the calls that come in meanwhile instead of answering that the browser machine is not connected.
+    // [Claude] A daemon that doesn't run has no link to close.
+    let socket = paths::socket_path(&paths::state_dir());
+    match ipc::call(&socket, "POST", "/restarting", None) {
+        Ok(_) | Err(CallError::NotRunning) => {}
+        Err(CallError::Refused(_, message)) => eprintln!("The daemon did not close its server link ({message}); restarting it anyway."),
+        Err(CallError::Io(e)) => eprintln!("The daemon did not close its server link ({e}); restarting it anyway."),
     }
     let restarted = Command::new("systemctl")
         .args(["--user", "restart", "web-fetch-mcp"])
