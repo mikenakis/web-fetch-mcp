@@ -3,8 +3,8 @@
 //! [Claude] in the state folder:
 //!
 //!   POST /fetch {url, raw}               opens the page at url: the answer of fetch_page, {text}, or {error}
-//!   POST /fetch {page, startIndex, raw}  the answer of fetch_page for a piece of the open page
-//!   POST /click {page, element, raw}     the answer of click_page
+//!   POST /fetch {tab, startIndex, raw}   the answer of fetch_page for a piece of the page in the open tab
+//!   POST /click {tab, element, raw}      the answer of click_page
 //!   GET  /health                         {chrome, server}: whether Chrome runs, and whether there is a server link
 //!   POST /restarting                     closes the server link for a restart, so that the MCP server holds calls
 
@@ -126,23 +126,23 @@ fn handle(fetcher: &Fetcher, log: &Log, link: &SharedLink, request: Request, _ca
         ("POST", "/fetch") => {
             let body = &request.body;
             let text = |name: &str| body.get(name).and_then(Value::as_str).map(str::to_string);
-            let (url, page) = (text("url"), text("page"));
-            if url.is_none() && page.is_none() {
-                return Reply::new(400, json!({ "error": "The call has neither a url nor a page." }));
+            let (url, tab) = (text("url"), text("tab"));
+            if url.is_none() && tab.is_none() {
+                return Reply::new(400, json!({ "error": "The call has neither a url nor a tab." }));
             }
             let start_index = body.get("startIndex").and_then(Value::as_u64).unwrap_or(0);
             let raw = body.get("raw").and_then(Value::as_bool).unwrap_or(false);
-            run_call(fetcher, log, &ToolCall::FetchPage(FetchArgs { url, page, start_index, raw }))
+            run_call(fetcher, log, &ToolCall::FetchPage(FetchArgs { url, tab, start_index, raw }))
         }
         ("POST", "/click") => {
             let body = &request.body;
-            let (Some(page), Some(element)) =
-                (body.get("page").and_then(Value::as_str), body.get("element").and_then(Value::as_u64))
+            let (Some(tab), Some(element)) =
+                (body.get("tab").and_then(Value::as_str), body.get("element").and_then(Value::as_u64))
             else {
-                return Reply::new(400, json!({ "error": "The call needs a page and the number of an element." }));
+                return Reply::new(400, json!({ "error": "The call needs a tab and the number of an element." }));
             };
             let raw = body.get("raw").and_then(Value::as_bool).unwrap_or(false);
-            run_call(fetcher, log, &ToolCall::ClickPage(ClickArgs { page: page.to_string(), element, raw }))
+            run_call(fetcher, log, &ToolCall::ClickPage(ClickArgs { tab: tab.to_string(), element, raw }))
         }
         ("GET", "/health") => {
             Reply::new(200, json!({ "chrome": fetcher.browser().is_running(), "server": link.lock().unwrap().is_some() }))

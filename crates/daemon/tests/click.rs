@@ -99,9 +99,9 @@ fn chrome_available() -> bool {
     std::process::Command::new(BrowserOptions::default_chrome()).arg("--version").output().is_ok_and(|o| o.status.success())
 }
 
-/// [Claude] Returns the id of the page that an answer is about.
-fn page_of(answer: &str) -> String {
-    answer.lines().next().and_then(|l| l.strip_prefix("Page: ")).unwrap_or_else(|| panic!("no page in {answer}")).to_string()
+/// [Claude] Returns the id of the tab that an answer is about.
+fn tab_of(answer: &str) -> String {
+    answer.lines().next().and_then(|l| l.strip_prefix("Tab: ")).unwrap_or_else(|| panic!("no tab in {answer}")).to_string()
 }
 
 /// [Claude] Returns the number written after `text` in an answer, as in `[button: Press me ⟦3⟧]` or `[x](y) ⟦3⟧`.
@@ -141,7 +141,7 @@ fn pages_stay_open_and_can_be_clicked() {
 
     // [Claude] A button that changes the page.
     let answer = fetcher.open(&format!("{base}/button"), false).unwrap();
-    let page = page_of(&answer);
+    let page = tab_of(&answer);
     assert!(answer.contains("Not pressed yet.") && answer.contains("[button: Press me ⟦"), "{answer}");
     assert!(!answer.contains("Not me"), "{answer}");
     assert!(answer.contains("[radio, off: Free with ads ⟦") && answer.contains("[checkbox, off: Keep me ⟦"), "{answer}");
@@ -150,7 +150,7 @@ fn pages_stay_open_and_can_be_clicked() {
     let answer = free;
     let press = number_of(&answer, "Press me");
     let after = fetcher.click(&page, press, false).unwrap();
-    assert_eq!(page_of(&after), page);
+    assert_eq!(tab_of(&after), page);
     assert!(after.contains("Pressed at last!"), "{after}");
     let again = number_of(&after, "Press me");
     assert!(again > press, "{after}");
@@ -164,11 +164,11 @@ fn pages_stay_open_and_can_be_clicked() {
 
     // [Claude] A later piece of the latest state, without loading.
     let piece = fetcher.piece(&page, 0, false).unwrap();
-    assert!(piece.starts_with(&format!("Page: {page}\n")) && piece.contains("Pressed at last!"), "{piece}");
+    assert!(piece.starts_with(&format!("Tab: {page}\n")) && piece.contains("Pressed at last!"), "{piece}");
 
     // [Claude] A link that goes to another page.
     let answer = fetcher.open(&format!("{base}/links"), false).unwrap();
-    let links = page_of(&answer);
+    let links = tab_of(&answer);
     assert_ne!(links, page);
     assert!(answer.contains(&format!("[To the article]({base}/article) ⟦")), "{answer}");
     let after = fetcher.click(&links, number_of(&answer, "To the article"), false).unwrap();
@@ -176,25 +176,25 @@ fn pages_stay_open_and_can_be_clicked() {
 
     // [Claude] A link that opens a new tab, and a script that opens a window: the new tab takes over the page.
     let answer = fetcher.open(&format!("{base}/links"), false).unwrap();
-    let links = page_of(&answer);
+    let links = tab_of(&answer);
     let after = fetcher.click(&links, number_of(&answer, "In a new tab"), false).unwrap();
-    assert_eq!(page_of(&after), links);
+    assert_eq!(tab_of(&after), links);
     assert!(after.contains(&format!("Address: {base}/article")) && after.contains("Paragraph 7"), "{after}");
     let answer = fetcher.open(&format!("{base}/links"), false).unwrap();
-    let links = page_of(&answer);
+    let links = tab_of(&answer);
     let after = fetcher.click(&links, number_of(&answer, "[button: Open a window"), false).unwrap();
     assert!(after.contains(&format!("Address: {base}/article")), "{after}");
 
     // [Claude] A link to a refused address: the page is refused and closed.
     let answer = fetcher.open(&format!("{base}/links"), false).unwrap();
-    let links = page_of(&answer);
+    let links = tab_of(&answer);
     let error = fetcher.click(&links, number_of(&answer, "To the secret"), false).unwrap_err();
     assert!(error.contains("not on the public internet") && error.contains("is closed"), "{error}");
-    assert!(fetcher.piece(&links, 0, false).unwrap_err().contains("There is no open page"));
+    assert!(fetcher.piece(&links, 0, false).unwrap_err().contains("There is no open tab"));
 
     // [Claude] A dialog over the page: left out of the page, in a section of its own, and clickable.
     let answer = fetcher.open(&format!("{base}/dialog"), false).unwrap();
-    let dialog = page_of(&answer);
+    let dialog = tab_of(&answer);
     assert!(answer.contains("Content: whole page"), "{answer}");
     let section = answer.find("## Dialog on the page").unwrap_or_else(|| panic!("no dialog section in {answer}"));
     assert!(answer[..section].contains("Paragraph 7") && !answer[..section].contains("We use cookies"), "{answer}");
@@ -210,7 +210,7 @@ fn pages_stay_open_and_can_be_clicked() {
 
     // [Claude] A dialog in an open shadow root, with a slot, whose button goes to another page.
     let answer = fetcher.open(&format!("{base}/shadow"), false).unwrap();
-    let gate = page_of(&answer);
+    let gate = tab_of(&answer);
     assert!(answer.contains("Privacy gate of the shadow.") && answer.contains("Light text"), "{answer}");
     assert!(!answer.contains("color: red"), "{answer}");
     let after = fetcher.click(&gate, number_of(&answer, "Akkoord"), false).unwrap();
@@ -218,7 +218,7 @@ fn pages_stay_open_and_can_be_clicked() {
 
     // [Claude] A button in a frame of the same origin.
     let answer = fetcher.open(&format!("{base}/frame"), false).unwrap();
-    let frame = page_of(&answer);
+    let frame = tab_of(&answer);
     assert!(answer.contains("Outside the frame.") && answer.contains("Not pressed yet."), "{answer}");
     let after = fetcher.click(&frame, number_of(&answer, "Press me"), false).unwrap();
     assert!(after.contains("Pressed at last!"), "{after}");
@@ -228,8 +228,8 @@ fn pages_stay_open_and_can_be_clicked() {
     fetcher.piece(&frame, 0, false).unwrap();
     std::thread::sleep(idle_limit + Duration::from_secs(2));
     let error = fetcher.click(&page, again, false).unwrap_err();
-    assert!(error.contains("There is no open page"), "{error}");
-    assert!(fetcher.piece(&frame, 0, false).unwrap_err().contains("There is no open page"));
+    assert!(error.contains("There is no open tab"), "{error}");
+    assert!(fetcher.piece(&frame, 0, false).unwrap_err().contains("There is no open tab"));
 
     browser.shutdown();
     drop(refused);

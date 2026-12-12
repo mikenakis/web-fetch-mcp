@@ -129,7 +129,7 @@ fn pages_load_as_markdown_and_private_addresses_are_refused() {
     let fetcher = Fetcher::new(browser.clone(), AddressPolicy { allowed_loopback_ports: vec![port] }, limits);
 
     let answer = fetcher.open(&format!("{base}/article"), false).unwrap();
-    assert!(answer.starts_with("Page: p"), "{answer}");
+    assert!(answer.starts_with("Tab: t"), "{answer}");
     assert!(answer.contains(&format!("\nTitle: The article\nAddress: {base}/article\nStatus: 200\nContent: whole page\n")), "{answer}");
     assert!(answer.contains("Paragraph 7 of the article"), "{answer}");
     assert!(answer.contains("Footer links") && !answer.contains("Hidden text"), "{answer}");
@@ -173,8 +173,8 @@ fn pages_load_as_markdown_and_private_addresses_are_refused() {
         .and_then(|n| n.trim_end_matches('.').parse().ok())
         .unwrap_or_else(|| panic!("no next piece in {}", &first[..300]));
     assert!(next <= 20_000);
-    let page = first.lines().next().and_then(|l| l.strip_prefix("Page: ")).unwrap();
-    let second = fetcher.piece(page, next, false).unwrap();
+    let tab = first.lines().next().and_then(|l| l.strip_prefix("Tab: ")).unwrap();
+    let second = fetcher.piece(tab, next, false).unwrap();
     assert!(second.contains(&format!("Characters {next} to ")), "{}", &second[..300]);
 
     browser.shutdown();

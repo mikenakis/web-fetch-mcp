@@ -13,9 +13,9 @@ The daemon connects to the MCP server only when `WEB_FETCH_AGENT_TOKEN_COMMAND` 
 
 ## Commands
 
-- `web-fetch-mcp fetch <url> [--raw]`: prints what the tool `fetch_page` answers: the page, kept open, under its id (`Page: p123`), with a number after each thing that can be clicked. Through the daemon when it runs.
-- `web-fetch-mcp fetch --page <id> [--start N] [--raw]`: prints a piece of the latest state of an open page, without loading anything.
-- `web-fetch-mcp click <page> <element> [--raw]`: prints what the tool `click_page` answers: clicks the numbered thing and prints the page as it is afterwards, with new numbers.
+- `web-fetch-mcp fetch <url> [--raw]`: prints what the tool `fetch_page` answers: the page, in a tab kept open, under the id of the tab (`Tab: t123`), with a number after each thing that can be clicked. Through the daemon when it runs.
+- `web-fetch-mcp fetch --tab <id> [--start N] [--raw]`: prints a piece of the latest state of the page in an open tab, without loading anything.
+- `web-fetch-mcp click <tab> <element> [--raw]`: prints what the tool `click_page` answers: clicks the numbered thing and prints the page as it is afterwards, with new numbers.
 - `web-fetch-mcp restart`: builds the release program, closes the link of the daemon with the close code of a restart (so that the MCP server holds the calls that come in meanwhile), and restarts the service.
 - `web-fetch-mcp deploy [--script NAME] [--domain DOMAIN] [--dry-run]`: builds the MCP server and uploads it to Cloudflare through its API (no Node, no Wrangler). Needs `CLOUDFLARE_API_TOKEN` and the account id in `~/.web-fetch-mcp/cloudflare-account-id`.
 - `web-fetch-mcp deploy --secret NAME [--script NAME]`: sets a secret of the Worker from the standard input.
@@ -30,12 +30,12 @@ The daemon connects to the MCP server only when `WEB_FETCH_AGENT_TOKEN_COMMAND` 
 5. In an isolated world of the tab, Turndown turns the visible page into Markdown; without `raw`, dialogs such as cookie notices are left out of the page and come in a last section.
 6. The answer is a header and up to 20,000 characters.
 
-## Open pages and clicks
+## Open tabs and clicks
 
 - Every page opened through the connector or the command line stays open in its tab until 5 minutes have passed without a call on it; every navigation of the tab, whether a click or the page itself causes it, is checked like the first load.
 - The clickable things that show (links, buttons, the labels of checkboxes and radio buttons, and elements with roles such as `button`, `tab` or `checkbox`), also in open shadow roots and in frames of the same origin, are numbered in the Markdown as `⟦12⟧`, after links and as `[button: Akkoord ⟦12⟧]` for the rest. Numbers keep growing on a page, so a number of an earlier state is refused.
 - Without `raw`, dialogs, and layers fixed over at least a quarter of the window (such as cookie walls), are left out of the page and come in a last section, `Dialog on the page`.
-- A click brings the tab to the front, clicks the middle of the element with a real mouse click, waits for the page to settle, and answers with the page as it is then. A tab that the click opens takes over the page.
+- A click brings the tab to the front, clicks the middle of the element with a real mouse click, waits for the page to settle, and answers with the page as it is then. A tab that the click opens takes over the id of the tab, and the old tab is closed.
 
 ## Deploying
 

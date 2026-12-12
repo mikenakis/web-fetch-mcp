@@ -48,7 +48,7 @@ fn the_link_signs_in_answers_calls_reports_chrome_and_closes_for_a_restart() {
     assert!(matches!(read_message(&mut ws), AgentToServer::Hello { version, .. } if version == env!("CARGO_PKG_VERSION")));
     assert_eq!(read_message(&mut ws), AgentToServer::Chrome { running: true });
 
-    let call = ToolCall::ClickPage(ClickArgs { page: "p7".into(), element: 12, raw: false });
+    let call = ToolCall::ClickPage(ClickArgs { tab: "t7".into(), element: 12, raw: false });
     ws.send(Message::text(serde_json::to_string(&ServerToAgent::Call { id: "c1".into(), call: call.clone() }).unwrap())).unwrap();
     assert_eq!(
         read_message(&mut ws),

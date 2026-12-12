@@ -179,16 +179,16 @@ mod tests {
             rpc(json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": name, "arguments": args}})).unwrap()["result"].clone()
         };
         assert_eq!(
-            call("fetch_page", json!({"page": "p7", "start_index": 7}))["content"],
-            json!([{"type": "text", "text": r#"{"tool":"fetch_page","page":"p7","start_index":7,"raw":false}"#}])
+            call("fetch_page", json!({"tab": "t7", "start_index": 7}))["content"],
+            json!([{"type": "text", "text": r#"{"tool":"fetch_page","tab":"t7","start_index":7,"raw":false}"#}])
         );
         assert_eq!(
-            call("click_page", json!({"page": "p7", "element": 12}))["content"],
-            json!([{"type": "text", "text": r#"{"tool":"click_page","page":"p7","element":12,"raw":false}"#}])
+            call("click_page", json!({"tab": "t7", "element": 12}))["content"],
+            json!([{"type": "text", "text": r#"{"tool":"click_page","tab":"t7","element":12,"raw":false}"#}])
         );
         let refused = call("fetch_page", json!({"start_index": 7}));
         assert_eq!(refused["isError"], true);
-        assert!(refused["content"][0]["text"].as_str().unwrap().contains("Give \"url\", or \"page\" for an open page."));
+        assert!(refused["content"][0]["text"].as_str().unwrap().contains("Give \"url\", or \"tab\" for an open tab."));
         assert_eq!(rpc(json!({"jsonrpc": "2.0", "method": "notifications/initialized"})), None);
         let bad = rpc(json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "rm_rf"}})).unwrap();
         assert_eq!(bad["error"]["code"], -32602);

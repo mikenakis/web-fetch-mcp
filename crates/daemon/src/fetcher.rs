@@ -1,5 +1,6 @@
-//! [Claude] What the tools `fetch_page` and `click_page` do on the browser machine: open a page and keep it open for clicks, click
-//! [Claude] on an open page, and answer with one piece of the Markdown of a page under a short header.
+//! [Claude] What the tools `fetch_page` and `click_page` do on the browser machine: open a page in a tab and keep the tab open for
+//! [Claude] clicks, click on the page in an open tab, and answer with one piece of the Markdown of a page under a short
+//! [Claude] header.
 
 use crate::address::AddressPolicy;
 use crate::browser::Browser;
@@ -11,17 +12,17 @@ use web_fetch_shared::{ClickArgs, FetchArgs, ToolCall};
 
 /// [Claude] The most characters of Markdown in one answer.
 pub const PIECE_CHARS: usize = 20_000;
-/// [Claude] How long a page stays open without a call.
+/// [Claude] How long a tab stays open without a call.
 pub const IDLE_LIMIT: Duration = Duration::from_secs(5 * 60);
 
-/// [Claude] Represents the open pages of one browser.
+/// [Claude] Represents the open tabs of one browser, by their ids.
 pub struct Fetcher {
     browser: Arc<Browser>,
     policy: AddressPolicy,
     limits: Limits,
     idle_limit: Duration,
     open: Mutex<HashMap<String, Arc<OpenPage>>>,
-    next_page: Mutex<u64>,
+    next_tab: Mutex<u64>,
 }
 
 impl Fetcher {
@@ -29,11 +30,11 @@ impl Fetcher {
         Fetcher::with_idle_limit(browser, policy, limits, IDLE_LIMIT)
     }
 
-    /// [Claude] Returns a fetcher that closes a page after `idle_limit` without a call, checking every so often on a
+    /// [Claude] Returns a fetcher that closes a tab after `idle_limit` without a call, checking every so often on a
     /// [Claude] thread of its own, for as long as the fetcher exists.
     pub fn with_idle_limit(browser: Arc<Browser>, policy: AddressPolicy, limits: Limits, idle_limit: Duration) -> Arc<Fetcher> {
-        // [Claude] Start the ids of the pages at a random number, so that the id of a page from before a restart of
-        // [Claude] the daemon is unlikely to name a page opened after it.
+        // [Claude] Start the ids of the tabs at a random number, so that the id of a tab from before a restart of the
+        // [Claude] daemon is unlikely to name a tab opened after it.
         let first = u64::from(uuid::Uuid::new_v4().as_bytes()[0]) * 10 + 1;
         let fetcher = Arc::new(Fetcher {
             browser,
@@ -41,7 +42,7 @@ impl Fetcher {
             limits,
             idle_limit,
             open: Mutex::new(HashMap::new()),
-            next_page: Mutex::new(first),
+            next_tab: Mutex::new(first),
         });
         let watched = Arc::downgrade(&fetcher);
         let tick = (idle_limit / 4).clamp(Duration::from_millis(100), Duration::from_secs(10));
@@ -56,20 +57,20 @@ impl Fetcher {
     /// [Claude] Returns the answer of a call of `fetch_page` or `click_page`.
     pub fn run(&self, call: &ToolCall) -> Result<String, String> {
         match call {
-            ToolCall::FetchPage(FetchArgs { page: Some(page), start_index, raw, .. }) => {
-                self.piece(page, *start_index as usize, *raw)
+            ToolCall::FetchPage(FetchArgs { tab: Some(tab), start_index, raw, .. }) => {
+                self.piece(tab, *start_index as usize, *raw)
             }
             ToolCall::FetchPage(FetchArgs { url: Some(_), start_index, .. }) if *start_index > 0 => {
-                Err("A later piece is asked for by the id of the page, not by its address.".to_string())
+                Err("A later piece is asked for by the id of the tab, not by the address of the page.".to_string())
             }
             ToolCall::FetchPage(FetchArgs { url: Some(url), raw, .. }) => self.open(url, *raw),
-            ToolCall::FetchPage(_) => Err("The call has neither a url nor a page.".to_string()),
-            ToolCall::ClickPage(ClickArgs { page, element, raw }) => self.click(page, *element, *raw),
+            ToolCall::FetchPage(_) => Err("The call has neither a url nor a tab.".to_string()),
+            ToolCall::ClickPage(ClickArgs { tab, element, raw }) => self.click(tab, *element, *raw),
         }
     }
 
-    /// [Claude] Opens the page at `url` and keeps it open for clicks; returns the answer of `fetch_page` for its first
-    /// [Claude] piece, with the id of the page and the numbers of its clickable things.
+    /// [Claude] Opens the page at `url` in a new tab and keeps the tab open for clicks; returns the answer of
+    /// [Claude] `fetch_page` for its first piece, with the id of the tab and the numbers of its clickable things.
     pub fn open(&self, url: &str, raw: bool) -> Result<String, String> {
         let (page, loaded) = {
             let _turn = self.browser.turn()?;
@@ -78,23 +79,23 @@ impl Fetcher {
             (page, loaded)
         };
         let id = {
-            let mut next = self.next_page.lock().unwrap();
+            let mut next = self.next_tab.lock().unwrap();
             *next += 1;
-            format!("p{}", *next - 1)
+            format!("t{}", *next - 1)
         };
         self.open.lock().unwrap().insert(id.clone(), page);
         answer(&id, &loaded, 0)
     }
 
-    /// [Claude] Returns the answer of `fetch_page` for the piece of the latest state of the open page `id` that starts
-    /// [Claude] at `start_index`, without loading anything; the piece at 0 with another `raw` extracts the page again.
+    /// [Claude] Returns the answer of `fetch_page` for the piece of the latest state of the page in the open tab `id`
+    /// [Claude] that starts at `start_index`, without loading anything; the piece at 0 with another `raw` extracts the page again.
     pub fn piece(&self, id: &str, start_index: usize, raw: bool) -> Result<String, String> {
         let page = self.page(id)?;
         let loaded = page.latest(raw, start_index == 0).map_err(|e| self.failed(id, &page, e))?;
         answer(id, &loaded, start_index)
     }
 
-    /// [Claude] Returns the answer of `click_page`: clicks the element numbered `element` on the open page `id`, and
+    /// [Claude] Returns the answer of `click_page`: clicks the element numbered `element` in the open tab `id`, and
     /// [Claude] answers with the first piece of the page as it is afterwards.
     pub fn click(&self, id: &str, element: u64, raw: bool) -> Result<String, String> {
         let page = self.page(id)?;
@@ -108,18 +109,18 @@ impl Fetcher {
     fn page(&self, id: &str) -> Result<Arc<OpenPage>, String> {
         self.open.lock().unwrap().get(id).cloned().ok_or_else(|| {
             format!(
-                "There is no open page {id}: a page closes after {} without a call, and when the daemon restarts. \
+                "There is no open tab {id}: a tab closes after {} without a call, and when the daemon restarts. \
                  Fetch the page again.",
                 humantime::format_duration(self.idle_limit)
             )
         })
     }
 
-    /// [Claude] Returns the message of a failed call of the page `id`, closing the page first when it is of no more use.
+    /// [Claude] Returns the message of a failed call of the tab `id`, closing the tab first when it is of no more use.
     fn failed(&self, id: &str, page: &OpenPage, error: PageError) -> String {
         if error.fatal || page.dead() {
             self.close(id);
-            format!("{} The page {id} is closed; fetch it again.", error.message)
+            format!("{} The tab {id} is closed; fetch the page again.", error.message)
         } else {
             error.message
         }
@@ -131,7 +132,7 @@ impl Fetcher {
         }
     }
 
-    /// [Claude] Closes every open page.
+    /// [Claude] Closes every open tab.
     pub fn close_all(&self) {
         for (_, page) in self.open.lock().unwrap().drain() {
             page.close();
@@ -139,7 +140,7 @@ impl Fetcher {
     }
 }
 
-/// [Claude] Closes the pages of `fetcher` that have gone `idle_limit` without a call, or whose tab is gone, every
+/// [Claude] Closes the tabs of `fetcher` that have gone `idle_limit` without a call, or that Chrome has closed, every
 /// [Claude] `tick`, until the fetcher is dropped.
 fn close_idle_pages(fetcher: Weak<Fetcher>, tick: Duration) {
     loop {
@@ -159,29 +160,30 @@ fn close_idle_pages(fetcher: Weak<Fetcher>, tick: Duration) {
     }
 }
 
-/// [Claude] Returns what the log says about `call`: the address, which stays on the browser machine, or the page, but not the
+/// [Claude] Returns what the log says about `call`: the address, which stays on the browser machine, or the tab, but not the
 /// [Claude] content.
 pub fn describe(call: &ToolCall) -> String {
     match call {
-        ToolCall::FetchPage(FetchArgs { page: Some(page), start_index, raw, .. }) => {
-            format!("piece {start_index} of {page} (raw {raw})")
+        ToolCall::FetchPage(FetchArgs { tab: Some(tab), start_index, raw, .. }) => {
+            format!("piece {start_index} of {tab} (raw {raw})")
         }
         ToolCall::FetchPage(FetchArgs { url, raw, .. }) => format!("opening {} (raw {raw})", url.as_deref().unwrap_or("nothing")),
-        ToolCall::ClickPage(ClickArgs { page, element, raw }) => format!("clicking {element} on {page} (raw {raw})"),
+        ToolCall::ClickPage(ClickArgs { tab, element, raw }) => format!("clicking {element} in {tab} (raw {raw})"),
     }
 }
 
-/// [Claude] Returns the answer for the piece of the open page `id`, loaded as `page`, that starts at `start_index`.
+/// [Claude] Returns the answer for the piece of the page in the open tab `id`, loaded as `page`, that starts at
+/// [Claude] `start_index`.
 pub fn answer(id: &str, page: &LoadedPage, start_index: usize) -> Result<String, String> {
     let total = page.markdown.chars().count();
     if start_index > total || (start_index == total && total > 0) {
         return Err(format!("start_index {start_index} is past the end of the page, which has {total} characters."));
     }
     let (text, end) = piece(&page.markdown, start_index, PIECE_CHARS);
-    let more = if end < total { format!(" For more, call fetch_page again with page {id} and start_index {end}.") } else { String::new() };
+    let more = if end < total { format!(" For more, call fetch_page again with tab {id} and start_index {end}.") } else { String::new() };
     let status = page.status.map_or("unknown".to_string(), |s| s.to_string());
     Ok(format!(
-        "Page: {id}\nTitle: {}\nAddress: {}\nStatus: {status}\nContent: whole page\nCharacters {start_index} to {end} of {total}.{more}\n----\n{text}",
+        "Tab: {id}\nTitle: {}\nAddress: {}\nStatus: {status}\nContent: whole page\nCharacters {start_index} to {end} of {total}.{more}\n----\n{text}",
         page.title, page.address
     ))
 }
@@ -250,12 +252,12 @@ mod tests {
             status: Some(200),
             markdown: format!("{}\n\n{}", "a".repeat(15_000), "b".repeat(15_000)),
         };
-        let first = answer("p7", &page, 0).unwrap();
+        let first = answer("t7", &page, 0).unwrap();
         assert!(first.starts_with(
-            "Page: p7\nTitle: T\nAddress: https://example.com/\nStatus: 200\nContent: whole page\nCharacters 0 to 15002 of 30002. For more, call fetch_page again with page p7 and start_index 15002.\n----\n"
+            "Tab: t7\nTitle: T\nAddress: https://example.com/\nStatus: 200\nContent: whole page\nCharacters 0 to 15002 of 30002. For more, call fetch_page again with tab t7 and start_index 15002.\n----\n"
         ), "{first}");
-        let second = answer("p7", &page, 15002).unwrap();
+        let second = answer("t7", &page, 15002).unwrap();
         assert!(second.contains("Characters 15002 to 30002 of 30002.\n----\nbbb"));
-        assert!(answer("p7", &page, 30002).unwrap_err().contains("past the end"));
+        assert!(answer("t7", &page, 30002).unwrap_err().contains("past the end"));
     }
 }
