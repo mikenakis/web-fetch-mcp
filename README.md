@@ -24,7 +24,7 @@ The daemon connects to the MCP server only when `WEB_FETCH_AGENT_TOKEN_COMMAND` 
 ## How a page is loaded
 
 1. The address must be `http` or `https` and resolve to public addresses only (no loopback, private ranges, link-local, tailnet).
-2. A background tab is opened, and every document request of the tab (the page, its frames, every redirect) is paused and checked the same way.
+2. A tab is opened in the foreground, and every document request of the tab (the page, its frames, every redirect) is paused and checked the same way.
 3. After the load event, the page counts as settled once its text has stayed the same for 3 s; at most 30 s from the start of the navigation.
 4. The address that the main document came from must be public too (against DNS rebinding).
 5. In an isolated world of the tab, Readability takes the main content (without dialogs such as cookie notices) and Turndown turns it into Markdown; with less than 500 characters of main content, or with `raw`, the whole visible page.

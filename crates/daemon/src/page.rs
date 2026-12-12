@@ -151,7 +151,7 @@ impl OpenPage {
         policy.check_url(address)?;
         let cdp = browser.cdp()?;
         let target = cdp
-            .call(None, "Target.createTarget", json!({ "url": "about:blank", "background": true }), COMMAND_TIMEOUT)?
+            .call(None, "Target.createTarget", json!({ "url": "about:blank" }), COMMAND_TIMEOUT)?
             .get("targetId")
             .and_then(Value::as_str)
             .ok_or("Chrome made a tab without an id")?
