@@ -15,7 +15,7 @@ use futures_util::future::{Either, select};
 use serde_json::{Value, json};
 use std::time::Duration;
 use wasm_bindgen::prelude::*;
-use web_fetch_shared::{FetchArgs, TOOL_NAME, ToolResult};
+use web_fetch_shared::{ToolCall, ToolResult};
 use web_sys::{FormData, Headers, Request, Response};
 
 const SCOPE: &str = "web-fetch-mcp";
@@ -51,10 +51,10 @@ async fn text_of(response: &JsValue) -> Result<String, JsValue> {
     Ok(call(response, "text", &[]).await?.as_string().unwrap_or_default())
 }
 
-/// [Claude] Asks the Durable Object Relay to load a page and returns its result, or the error that the Durable Object
-/// [Claude] threw.
-async fn call_relay(relay: &JsValue, args: &FetchArgs) -> Result<ToolResult, JsValue> {
-    let body = serde_json::to_value(args).map_err(|e| JsValue::from_str(&e.to_string()))?;
+/// [Claude] Asks the Durable Object Relay to run a call on the browser machine and returns its result, or the error that the
+/// [Claude] Durable Object threw.
+async fn call_relay(relay: &JsValue, call: &ToolCall) -> Result<ToolResult, JsValue> {
+    let body = serde_json::to_value(call).map_err(|e| JsValue::from_str(&e.to_string()))?;
     let request = relay_request("/call", Some(&body))?;
     let reply = relay_fetch(relay, &request).await?;
     let ok = reply.ok();
@@ -115,21 +115,21 @@ pub async fn mcp(req: Request, env: JsValue, props: JsValue) -> Result<Response,
     let relay = relay_of(&env)?;
     let method = req.method();
     let body = if method == "POST" { text_of(&req).await? } else { String::new() };
-    let run_tool = async |args: FetchArgs| {
+    let run_tool = async |call: ToolCall| {
         let t0 = interop::now();
         let late_timer = worker::Delay::from(Duration::from_millis(HARD_TIMEOUT_MS));
         // [Claude] Answer every exception from the Durable Object Relay as a restart of Relay.
         // [Claude] Relay returns a timeout and an offline daemon as results, so an exception comes only from the
         // [Claude] Durable Object itself.
-        let result = match select(Box::pin(call_relay(&relay, &args)), late_timer).await {
+        let result = match select(Box::pin(call_relay(&relay, &call)), late_timer).await {
             Either::Left((Ok(result), _)) => result,
             Either::Left((Err(error), _)) => {
-                interop::log(&json!({ "tool": TOOL_NAME, "relayError": error_message(&error) }).to_string());
+                interop::log(&json!({ "tool": call.tool(), "relayError": error_message(&error) }).to_string());
                 relay_restarting()
             }
             Either::Right(_) => late(),
         };
-        let mut line = json!({ "tool": TOOL_NAME, "ms": (interop::now() - t0) as i64, "error": result.is_error });
+        let mut line = json!({ "tool": call.tool(), "ms": (interop::now() - t0) as i64, "error": result.is_error });
         if let Some(login) = props.get("login") {
             line["github"] = login.clone();
         }

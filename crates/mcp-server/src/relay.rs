@@ -31,7 +31,7 @@ pub fn late() -> ToolResult {
 }
 
 pub fn disconnected() -> ToolResult {
-    ToolResult::error("The browser machine disconnected from Web Fetch MCP while loading the page. Try again in a few seconds.")
+    ToolResult::error("The browser machine disconnected from Web Fetch MCP during the call. Try again in a few seconds.")
 }
 
 /// [Claude] Is the storage key of the record of the daemon.

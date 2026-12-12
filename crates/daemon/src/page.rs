@@ -384,17 +384,16 @@ impl OpenPage {
     }
 
     /// [Claude] Extracts the page as it is now: its main content, or with `raw` the whole page.
-    /// [Claude] With `numbered`, its clickable things get numbers that follow those of the latest state, and this
-    /// [Claude] becomes the latest state; without, the page is extracted as it was before clicks existed: no numbers, no
-    /// [Claude] section for dialogs.
-    pub fn extract(&self, raw: bool, numbered: bool) -> Result<Arc<LoadedPage>, PageError> {
+    /// [Claude] Its clickable things get numbers that follow those of the latest state, and this becomes the latest
+    /// [Claude] state.
+    pub fn extract(&self, raw: bool) -> Result<Arc<LoadedPage>, PageError> {
         let _busy = self.busy.lock().unwrap();
-        self.extract_now(raw, numbered)
+        self.extract_now(raw)
     }
 
-    fn extract_now(&self, raw: bool, numbered: bool) -> Result<Arc<LoadedPage>, PageError> {
+    fn extract_now(&self, raw: bool) -> Result<Arc<LoadedPage>, PageError> {
         let mut view = self.view.lock().unwrap();
-        let first = if numbered { Some(view.numbers.end.max(1)) } else { None };
+        let first = view.numbers.end.max(1);
         let (extracted, world) = self.evaluate_in_world(&extraction_script(raw, first), Duration::from_secs(20))?;
         let extracted: Value = serde_json::from_str(extracted.as_str().ok_or("The extraction returned no text.")?)
             .map_err(|e| format!("The extraction returned something unreadable: {e}"))?;
@@ -406,12 +405,10 @@ impl OpenPage {
             markdown: extracted["markdown"].as_str().unwrap_or_default().to_string(),
             whole_page: extracted["wholePage"].as_bool().unwrap_or(true),
         });
-        if let Some(first) = first {
-            view.numbers = first..first + extracted["count"].as_u64().unwrap_or(0);
-            view.elements_world = Some(world);
-            view.latest = Some(page.clone());
-            view.raw = raw;
-        }
+        view.numbers = first..first + extracted["count"].as_u64().unwrap_or(0);
+        view.elements_world = Some(world);
+        view.latest = Some(page.clone());
+        view.raw = raw;
         view.last_used = Instant::now();
         Ok(page)
     }
@@ -439,7 +436,7 @@ impl OpenPage {
         if self.dead() {
             return Err(PageError::fatal(self.why_dead()));
         }
-        self.extract_now(raw, true)
+        self.extract_now(raw)
     }
 
     fn why_dead(&self) -> String {
@@ -505,7 +502,7 @@ impl OpenPage {
         }
         self.settle(Instant::now() + self.limits.page)?;
         self.check_origin()?;
-        self.extract_now(raw, true)
+        self.extract_now(raw)
     }
 
     /// [Claude] Closes the tab of the page.
@@ -706,8 +703,7 @@ const CLICK_SCRIPT: &str = r#"(function (number) {
 
 /// [Claude] Returns the script that extracts the page: Readability, Turndown and its plugin, and extract.js in one
 /// [Claude] function, so that their names stay inside it.
-fn extraction_script(raw: bool, first_number: Option<u64>) -> String {
-    let first = first_number.map_or("null".to_string(), |n| n.to_string());
+fn extraction_script(raw: bool, first: u64) -> String {
     format!(
         "(function () {{\n{READABILITY}\n{TURNDOWN}\n{TURNDOWN_GFM}\n{EXTRACT}\nreturn webFetchExtract({raw}, {MIN_MAIN_CONTENT_CHARS}, {first});\n}})()"
     )

@@ -1,6 +1,6 @@
 //! The link of the daemon to the MCP server on Cloudflare: one outbound WebSocket, kept open. It reconnects on its
 //! own (1 s, doubling to 60 s) and pings every 30 s; no pong within 10 s means the link is dead.
-//! [Claude] The MCP server sends calls of fetch_page; each is run on a thread of its own and its result sent back.
+//! [Claude] The MCP server sends calls of fetch_page and click_page; each is run on a thread of its own and its result sent back.
 //! [Claude] Copied from Voice Control MCP (crates/daemon/src/server_link.rs), without the headers that
 //! [Claude] describe a machine, because Web Fetch MCP has one machine only.
 
@@ -15,11 +15,11 @@ use tungstenite::protocol::CloseFrame;
 use tungstenite::protocol::frame::coding::CloseCode;
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket};
-use web_fetch_shared::{AgentToServer, FetchArgs, ServerToAgent, ToolResult};
+use web_fetch_shared::{AgentToServer, ServerToAgent, ToolCall, ToolResult};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-pub type RunTool = Arc<dyn Fn(&FetchArgs) -> ToolResult + Send + Sync>;
+pub type RunTool = Arc<dyn Fn(&ToolCall) -> ToolResult + Send + Sync>;
 
 pub struct ServerLinkOptions {
     /// [Claude] The agent endpoint of the MCP server, e.g. wss://web-fetch.example.com/agent.
@@ -224,7 +224,7 @@ fn serve(o: &ServerLinkOptions, ws: &mut Socket, inbox: &Receiver<Command>, outb
                     continue;
                 }
                 match serde_json::from_str::<ServerToAgent>(text) {
-                    Ok(ServerToAgent::Call { id, args }) => call(o, id, args, outbox.clone()),
+                    Ok(ServerToAgent::Call { id, call: tool_call }) => call(o, id, tool_call, outbox.clone()),
                     Err(e) => (o.log)(&format!("server link: a message that is not a call ({e})")),
                 }
             }
@@ -241,20 +241,18 @@ fn is_timeout(e: &std::io::Error) -> bool {
     matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut)
 }
 
-/// [Claude] Runs a call on a thread of its own, because loading a page takes seconds while other calls go on.
-/// [Claude] The log names the address, which stays on the browser machine, but not the page.
-fn call(o: &ServerLinkOptions, id: String, args: FetchArgs, outbox: Sender<Command>) {
+/// [Claude] Runs a call on a thread of its own, because loading a page or clicking on it takes seconds while other calls
+/// [Claude] go on.
+fn call(o: &ServerLinkOptions, id: String, tool_call: ToolCall, outbox: Sender<Command>) {
     let (run_tool, log) = (o.run_tool.clone(), o.log.clone());
     std::thread::spawn(move || {
         let t0 = Instant::now();
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_tool(&args)))
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_tool(&tool_call)))
             .unwrap_or_else(|_| ToolResult::error("Something went wrong on the browser machine: an internal error."));
         let outcome = if result.is_error { format!("failed: {}", result.text) } else { "done".to_string() };
         log(&format!(
-            "server link call {id} for {} (start {}, raw {}) {outcome} in {:.1} s",
-            args.url,
-            args.start_index,
-            args.raw,
+            "server link call {id}, {}: {outcome} in {:.1} s",
+            crate::fetcher::describe(&tool_call),
             t0.elapsed().as_secs_f32()
         ));
         let message = AgentToServer::Result { id, text: result.text, is_error: result.is_error };

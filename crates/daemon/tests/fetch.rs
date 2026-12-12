@@ -128,51 +128,53 @@ fn pages_load_as_markdown_and_private_addresses_are_refused() {
     let limits = Limits { page: Duration::from_secs(20), settled: Duration::from_secs(2), poll: Duration::from_millis(250) };
     let fetcher = Fetcher::new(browser.clone(), AddressPolicy { allowed_loopback_ports: vec![port] }, limits);
 
-    let answer = fetcher.fetch(&format!("{base}/article"), 0, false).unwrap();
-    assert!(answer.starts_with(&format!("Title: The article\nAddress: {base}/article\nStatus: 200\nContent: main content\n")), "{answer}");
+    let answer = fetcher.open(&format!("{base}/article"), false).unwrap();
+    assert!(answer.starts_with("Page: p"), "{answer}");
+    assert!(answer.contains(&format!("\nTitle: The article\nAddress: {base}/article\nStatus: 200\nContent: main content\n")), "{answer}");
     assert!(answer.contains("Paragraph 7 of the article"), "{answer}");
     assert!(!answer.contains("Footer links") && !answer.contains("Hidden text"), "{answer}");
 
-    let answer = fetcher.fetch(&format!("{base}/article"), 0, true).unwrap();
+    let answer = fetcher.open(&format!("{base}/article"), true).unwrap();
     assert!(answer.contains("Content: whole page") && answer.contains("Footer links"), "{answer}");
     assert!(answer.contains(&format!("[Home]({base}/a)")), "{answer}");
     assert!(!answer.contains("Hidden text"), "{answer}");
 
-    let answer = fetcher.fetch(&format!("{base}/short"), 0, false).unwrap();
+    let answer = fetcher.open(&format!("{base}/short"), false).unwrap();
     assert!(answer.contains("Content: whole page") && answer.contains("Just a [link]"), "{answer}");
     assert!(!answer.contains("hidden = 1"), "{answer}");
 
-    let answer = fetcher.fetch(&format!("{base}/late"), 0, false).unwrap();
+    let answer = fetcher.open(&format!("{base}/late"), false).unwrap();
     assert!(answer.contains("Paragraph 7 of the article"), "{answer}");
 
-    let answer = fetcher.fetch(&format!("{base}/contents"), 0, false).unwrap();
+    let answer = fetcher.open(&format!("{base}/contents"), false).unwrap();
     assert!(answer.contains("Washing machine one costs 764 euros."), "{answer}");
     assert!(!answer.contains("Hidden card"), "{answer}");
 
-    let answer = fetcher.fetch(&format!("{base}/missing"), 0, false).unwrap();
+    let answer = fetcher.open(&format!("{base}/missing"), false).unwrap();
     assert!(answer.contains("Status: 404") && answer.contains("No such page."), "{answer}");
 
-    let answer = fetcher.fetch(&format!("{base}/redirect-in"), 0, false).unwrap();
+    let answer = fetcher.open(&format!("{base}/redirect-in"), false).unwrap();
     assert!(answer.contains(&format!("Address: {base}/article")), "{answer}");
 
-    let error = fetcher.fetch(&format!("{base}/redirect-out"), 0, false).unwrap_err();
+    let error = fetcher.open(&format!("{base}/redirect-out"), false).unwrap_err();
     assert!(error.contains("not on the public internet") && error.contains(&refused_port.to_string()), "{error}");
 
-    let error = fetcher.fetch(&format!("{base}/script-out"), 0, false).unwrap_err();
+    let error = fetcher.open(&format!("{base}/script-out"), false).unwrap_err();
     assert!(error.contains("not on the public internet"), "{error}");
 
-    let error = fetcher.fetch(&format!("http://127.0.0.1:{refused_port}/"), 0, false).unwrap_err();
+    let error = fetcher.open(&format!("http://127.0.0.1:{refused_port}/"), false).unwrap_err();
     assert!(error.contains("not on the public internet"), "{error}");
 
-    let first = fetcher.fetch(&format!("{base}/long"), 0, false).unwrap();
+    let first = fetcher.open(&format!("{base}/long"), false).unwrap();
     let next: usize = first
         .lines()
-        .nth(4)
+        .nth(5)
         .and_then(|l| l.rsplit("start_index ").next())
         .and_then(|n| n.trim_end_matches('.').parse().ok())
         .unwrap_or_else(|| panic!("no next piece in {}", &first[..300]));
     assert!(next <= 20_000);
-    let second = fetcher.fetch(&format!("{base}/long"), next, false).unwrap();
+    let page = first.lines().next().and_then(|l| l.strip_prefix("Page: ")).unwrap();
+    let second = fetcher.piece(page, next, false).unwrap();
     assert!(second.contains(&format!("Characters {next} to ")), "{}", &second[..300]);
 
     browser.shutdown();

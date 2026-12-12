@@ -1,8 +1,8 @@
 //! [Claude] The Durable Object Relay: it holds the hibernatable WebSocket of the daemon on the browser machine and forwards each
-//! [Claude] call of fetch_page to it.
+//! [Claude] call of fetch_page and click_page to it.
 //! [Claude] The Worker reaches it through `fetch` on its stub, at three internal paths:
 //! [Claude]   /status   what /health tells about the daemon
-//! [Claude]   /call     loads a page, POST FetchArgs, answers a ToolResult
+//! [Claude]   /call     runs a call on the browser machine, POST ToolCall, answers a ToolResult
 //! [Claude]   anything else: the WebSocket of the daemon, which /agent has already checked
 //! Relay and timeouts borrowed from GoldenGuts/voice-bridge-claude-code-oss (MIT), bridge/worker/index.ts.
 
@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::Duration;
 use web_fetch_shared::{
-    AgentToServer, FetchArgs, REPLACED_CLOSE_CODE, RESTART_CLOSE_CODE, RESTART_HOLD_SECONDS, ServerToAgent, ToolResult,
+    AgentToServer, REPLACED_CLOSE_CODE, RESTART_CLOSE_CODE, RESTART_HOLD_SECONDS, ServerToAgent, ToolCall, ToolResult,
 };
 use worker::{
     Delay, DurableObject, Env, Request, Response, Result, State, WebSocket, WebSocketIncomingMessage, WebSocketPair,
@@ -46,8 +46,8 @@ impl DurableObject for Relay {
         match req.path().as_str() {
             "/status" => Response::from_json(&status(&self.record().await?, self.daemon().is_some())),
             "/call" => {
-                let args: FetchArgs = req.json().await?;
-                Response::from_json(&self.call(args).await?)
+                let call: ToolCall = req.json().await?;
+                Response::from_json(&self.call(call).await?)
             }
             _ => self.accept().await,
         }
@@ -154,15 +154,15 @@ impl Relay {
         Ok(ws)
     }
 
-    async fn call(&self, args: FetchArgs) -> Result<ToolResult> {
+    async fn call(&self, call: ToolCall) -> Result<ToolResult> {
         let Some(ws) = self.daemon_after_restart().await? else {
             return Ok(offline(&self.record().await?, interop::now()));
         };
         let id = interop::random_uuid();
         let (sender, receiver) = oneshot::channel();
         self.pending.borrow_mut().insert(id.clone(), sender);
-        let call = ServerToAgent::Call { id: id.clone(), args };
-        let sent = serde_json::to_string(&call).map_err(worker::Error::from).and_then(|text| ws.send_with_str(text));
+        let message = ServerToAgent::Call { id: id.clone(), call };
+        let sent = serde_json::to_string(&message).map_err(worker::Error::from).and_then(|text| ws.send_with_str(text));
         if sent.is_err() {
             self.pending.borrow_mut().remove(&id);
             return Ok(offline(&self.record().await?, interop::now()));

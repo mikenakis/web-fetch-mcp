@@ -4,24 +4,22 @@
 use crate::address::AddressPolicy;
 use crate::browser::Browser;
 use crate::page::{Limits, LoadedPage, OpenPage, PageError};
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
+use web_fetch_shared::{ClickArgs, FetchArgs, ToolCall};
 
 /// [Claude] The most characters of Markdown in one answer.
 pub const PIECE_CHARS: usize = 20_000;
-/// [Claude] How many loaded pages are kept, in memory only, for the calls of `fetch` that ask for their later pieces.
-const KEPT_PAGES: usize = 10;
 /// [Claude] How long a page stays open without a call.
 pub const IDLE_LIMIT: Duration = Duration::from_secs(5 * 60);
 
-/// [Claude] Represents the pages of one browser: the open pages, and the pages loaded by `fetch`.
+/// [Claude] Represents the open pages of one browser.
 pub struct Fetcher {
     browser: Arc<Browser>,
     policy: AddressPolicy,
     limits: Limits,
     idle_limit: Duration,
-    kept: Mutex<VecDeque<(String, bool, Arc<LoadedPage>)>>,
     open: Mutex<HashMap<String, Arc<OpenPage>>>,
     next_page: Mutex<u64>,
 }
@@ -42,7 +40,6 @@ impl Fetcher {
             policy,
             limits,
             idle_limit,
-            kept: Mutex::new(VecDeque::new()),
             open: Mutex::new(HashMap::new()),
             next_page: Mutex::new(first),
         });
@@ -56,37 +53,19 @@ impl Fetcher {
         &self.browser
     }
 
-    /// [Claude] Returns the answer of `fetch_page` as the connector defines it before clicks: the piece of the page at
-    /// [Claude] `url` that starts at `start_index`, without the id of a page or numbers, and without keeping its tab
-    /// [Claude] open.
-    /// [Claude] A call for the first piece always loads the page anew; a call for a later piece takes the page already
-    /// [Claude] loaded for the same `url` and `raw`, so that the pieces fit together even when the page changes.
-    pub fn fetch(&self, url: &str, start_index: usize, raw: bool) -> Result<String, String> {
-        let kept = if start_index == 0 { None } else { self.kept(url, raw) };
-        let page = match kept {
-            Some(page) => page,
-            None => {
-                let page = {
-                    let _turn = self.browser.turn()?;
-                    let open = OpenPage::open(&self.browser, url, &self.policy, self.limits)?;
-                    open.extract(raw, false).map_err(|e| e.message)?
-                };
-                self.keep(url, raw, page.clone());
-                page
+    /// [Claude] Returns the answer of a call of `fetch_page` or `click_page`.
+    pub fn run(&self, call: &ToolCall) -> Result<String, String> {
+        match call {
+            ToolCall::FetchPage(FetchArgs { page: Some(page), start_index, raw, .. }) => {
+                self.piece(page, *start_index as usize, *raw)
             }
-        };
-        answer(None, &page, start_index)
-    }
-
-    fn kept(&self, url: &str, raw: bool) -> Option<Arc<LoadedPage>> {
-        self.kept.lock().unwrap().iter().find(|(u, r, _)| u == url && *r == raw).map(|(_, _, page)| page.clone())
-    }
-
-    fn keep(&self, url: &str, raw: bool, page: Arc<LoadedPage>) {
-        let mut kept = self.kept.lock().unwrap();
-        kept.retain(|(u, r, _)| !(u == url && *r == raw));
-        kept.push_front((url.to_string(), raw, page));
-        kept.truncate(KEPT_PAGES);
+            ToolCall::FetchPage(FetchArgs { url: Some(_), start_index, .. }) if *start_index > 0 => {
+                Err("A later piece is asked for by the id of the page, not by its address.".to_string())
+            }
+            ToolCall::FetchPage(FetchArgs { url: Some(url), raw, .. }) => self.open(url, *raw),
+            ToolCall::FetchPage(_) => Err("The call has neither a url nor a page.".to_string()),
+            ToolCall::ClickPage(ClickArgs { page, element, raw }) => self.click(page, *element, *raw),
+        }
     }
 
     /// [Claude] Opens the page at `url` and keeps it open for clicks; returns the answer of `fetch_page` for its first
@@ -95,7 +74,7 @@ impl Fetcher {
         let (page, loaded) = {
             let _turn = self.browser.turn()?;
             let page = Arc::new(OpenPage::open(&self.browser, url, &self.policy, self.limits)?);
-            let loaded = page.extract(raw, true).map_err(|e| e.message)?;
+            let loaded = page.extract(raw).map_err(|e| e.message)?;
             (page, loaded)
         };
         let id = {
@@ -104,7 +83,7 @@ impl Fetcher {
             format!("p{}", *next - 1)
         };
         self.open.lock().unwrap().insert(id.clone(), page);
-        answer(Some(&id), &loaded, 0)
+        answer(&id, &loaded, 0)
     }
 
     /// [Claude] Returns the answer of `fetch_page` for the piece of the latest state of the open page `id` that starts
@@ -112,7 +91,7 @@ impl Fetcher {
     pub fn piece(&self, id: &str, start_index: usize, raw: bool) -> Result<String, String> {
         let page = self.page(id)?;
         let loaded = page.latest(raw, start_index == 0).map_err(|e| self.failed(id, &page, e))?;
-        answer(Some(id), &loaded, start_index)
+        answer(id, &loaded, start_index)
     }
 
     /// [Claude] Returns the answer of `click_page`: clicks the element numbered `element` on the open page `id`, and
@@ -123,7 +102,7 @@ impl Fetcher {
             let _turn = self.browser.turn()?;
             page.click(element, raw).map_err(|e| self.failed(id, &page, e))?
         };
-        answer(Some(id), &loaded, 0)
+        answer(id, &loaded, 0)
     }
 
     fn page(&self, id: &str) -> Result<Arc<OpenPage>, String> {
@@ -180,24 +159,30 @@ fn close_idle_pages(fetcher: Weak<Fetcher>, tick: Duration) {
     }
 }
 
-/// [Claude] Returns the answer for the piece of `page` that starts at `start_index`, with the id of the page when it is
-/// [Claude] open.
-pub fn answer(id: Option<&str>, page: &LoadedPage, start_index: usize) -> Result<String, String> {
+/// [Claude] Returns what the log says about `call`: the address, which stays on the browser machine, or the page, but not the
+/// [Claude] content.
+pub fn describe(call: &ToolCall) -> String {
+    match call {
+        ToolCall::FetchPage(FetchArgs { page: Some(page), start_index, raw, .. }) => {
+            format!("piece {start_index} of {page} (raw {raw})")
+        }
+        ToolCall::FetchPage(FetchArgs { url, raw, .. }) => format!("opening {} (raw {raw})", url.as_deref().unwrap_or("nothing")),
+        ToolCall::ClickPage(ClickArgs { page, element, raw }) => format!("clicking {element} on {page} (raw {raw})"),
+    }
+}
+
+/// [Claude] Returns the answer for the piece of the open page `id`, loaded as `page`, that starts at `start_index`.
+pub fn answer(id: &str, page: &LoadedPage, start_index: usize) -> Result<String, String> {
     let total = page.markdown.chars().count();
     if start_index > total || (start_index == total && total > 0) {
         return Err(format!("start_index {start_index} is past the end of the page, which has {total} characters."));
     }
     let (text, end) = piece(&page.markdown, start_index, PIECE_CHARS);
-    let more = match (end < total, id) {
-        (false, _) => String::new(),
-        (true, Some(id)) => format!(" For more, call fetch_page again with page {id} and start_index {end}."),
-        (true, None) => format!(" For more, call fetch_page again with start_index {end}."),
-    };
+    let more = if end < total { format!(" For more, call fetch_page again with page {id} and start_index {end}.") } else { String::new() };
     let status = page.status.map_or("unknown".to_string(), |s| s.to_string());
     let content = if page.whole_page { "whole page" } else { "main content" };
-    let id = id.map_or(String::new(), |id| format!("Page: {id}\n"));
     Ok(format!(
-        "{id}Title: {}\nAddress: {}\nStatus: {status}\nContent: {content}\nCharacters {start_index} to {end} of {total}.{more}\n----\n{text}",
+        "Page: {id}\nTitle: {}\nAddress: {}\nStatus: {status}\nContent: {content}\nCharacters {start_index} to {end} of {total}.{more}\n----\n{text}",
         page.title, page.address
     ))
 }
@@ -267,15 +252,12 @@ mod tests {
             markdown: format!("{}\n\n{}", "a".repeat(15_000), "b".repeat(15_000)),
             whole_page: false,
         };
-        let first = answer(None, &page, 0).unwrap();
+        let first = answer("p7", &page, 0).unwrap();
         assert!(first.starts_with(
-            "Title: T\nAddress: https://example.com/\nStatus: 200\nContent: main content\nCharacters 0 to 15002 of 30002. For more, call fetch_page again with start_index 15002.\n----\n"
-        ));
-        let second = answer(None, &page, 15002).unwrap();
+            "Page: p7\nTitle: T\nAddress: https://example.com/\nStatus: 200\nContent: main content\nCharacters 0 to 15002 of 30002. For more, call fetch_page again with page p7 and start_index 15002.\n----\n"
+        ), "{first}");
+        let second = answer("p7", &page, 15002).unwrap();
         assert!(second.contains("Characters 15002 to 30002 of 30002.\n----\nbbb"));
-        assert!(answer(None, &page, 30002).unwrap_err().contains("past the end"));
-        let open = answer(Some("p7"), &page, 0).unwrap();
-        assert!(open.starts_with("Page: p7\nTitle: T\n"), "{open}");
-        assert!(open.contains("For more, call fetch_page again with page p7 and start_index 15002."), "{open}");
+        assert!(answer("p7", &page, 30002).unwrap_err().contains("past the end"));
     }
 }

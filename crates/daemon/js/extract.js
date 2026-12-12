@@ -2,12 +2,10 @@
 // [Claude] for GitHub-flavored Markdown, which page.rs puts before this script in the same function.
 // [Claude] The isolated world shares the DOM of the page but not its JavaScript, so the scripts of the page can neither
 // [Claude] see these scripts nor change the functions they use.
-// [Claude] With `firstNumber`, every clickable thing that shows gets a number, counting from `firstNumber`, written
-// [Claude] after it in the Markdown as ⟦12⟧, and the elements are kept in `globalThis.webFetchElements` of the isolated
-// [Claude] world, where the click of page.rs finds them; the dialogs that the main content leaves out then get a section
-// [Claude] of their own at the end.
-// [Claude] Without `firstNumber` (null), the page is extracted as before clicks existed: nothing is numbered, frames
-// [Claude] and forms are left out, and there is no section for dialogs.
+// [Claude] Every clickable thing that shows gets a number, counting from `firstNumber`, written after it in the
+// [Claude] Markdown as ⟦12⟧, and the elements are kept in `globalThis.webFetchElements` of the isolated world, where the
+// [Claude] click of page.rs finds them; the dialogs that the main content leaves out get a section of their own at the
+// [Claude] end.
 // [Claude] Returns a JSON text: {title, address, markdown, wholePage, count}, where count is how many numbers were given.
 function webFetchExtract(raw, minMainContentChars, firstNumber) {
   const invisible = new Set(["script", "style", "noscript", "template", "svg", "canvas", "link", "meta", "object", "embed"]);
@@ -19,7 +17,6 @@ function webFetchExtract(raw, minMainContentChars, firstNumber) {
   const dialogs = "dialog, [role=dialog], [role=alertdialog], [aria-modal=true]";
   const numbers = new Map();
   const elements = [];
-  const numbered = firstNumber !== null;
 
   // [Claude] Returns the document of a frame when the frame is of the same origin as the page, else null.
   function frameDocument(frame) {
@@ -50,12 +47,12 @@ function webFetchExtract(raw, minMainContentChars, firstNumber) {
 
   // [Claude] Returns whether an element is a dialog, such as the cookie notice that covers bol.com, which Readability
   // [Claude] would otherwise take for the main content, because it is the longest text that is all in one place.
-  // [Claude] When numbering, a layer fixed over at least a quarter of the window counts as a dialog too, because cookie
+  // [Claude] A layer fixed over at least a quarter of the window counts as a dialog too, because cookie
   // [Claude] walls such as the one of Buienradar are such layers without saying that they are dialogs, and Readability
   // [Claude] would otherwise take the text of the wall for the main content and leave out its buttons.
   function isDialog(element) {
     if (element.matches(dialogs)) return true;
-    if (!numbered || element === document.body || element === document.documentElement) return false;
+    if (element === document.body || element === document.documentElement) return false;
     const view = element.ownerDocument.defaultView;
     if (view.getComputedStyle(element).position !== "fixed") return false;
     const box = element.getBoundingClientRect();
@@ -195,7 +192,7 @@ function webFetchExtract(raw, minMainContentChars, firstNumber) {
       const element = lives[i];
       const name = element.localName;
       if (name === "iframe") {
-        const doc = numbered && !isHidden(element) ? frameDocument(element) : null;
+        const doc = !isHidden(element) ? frameDocument(element) : null;
         if (doc) {
           const inner = visibleCopy(doc.body, withoutDialogs);
           const frame = copy.ownerDocument.createElement("div");
@@ -212,12 +209,10 @@ function webFetchExtract(raw, minMainContentChars, firstNumber) {
         } else if (name === "img" && (element.currentSrc || element.src)) {
           copies[i].setAttribute("src", element.currentSrc || element.src);
         }
-        if (numbered) {
-          const shown =
-            name === "slot" ? element.assignedNodes({ flatten: true }) : element.shadowRoot ? element.shadowRoot.childNodes : null;
-          if (shown && (name !== "slot" || shown.length)) {
-            copies[i].replaceChildren(...[...shown].map((node) => copyNode(node, withoutDialogs)).filter((node) => node));
-          }
+        const shown =
+          name === "slot" ? element.assignedNodes({ flatten: true }) : element.shadowRoot ? element.shadowRoot.childNodes : null;
+        if (shown && (name !== "slot" || shown.length)) {
+          copies[i].replaceChildren(...[...shown].map((node) => copyNode(node, withoutDialogs)).filter((node) => node));
         }
         const n = numbers.get(element);
         if (n !== undefined) marks.push([element, copies[i], n]);
@@ -231,9 +226,8 @@ function webFetchExtract(raw, minMainContentChars, firstNumber) {
 
   const turndown = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced", bulletListMarker: "-" });
   turndown.use(turndownPluginGfm.gfm);
-  // [Claude] Leave forms in when numbering, because cookie notices put their buttons in forms.
-  const removed = ["script", "style", "noscript", "template", "iframe", "svg", "canvas", "button", "select"];
-  turndown.remove(numbered ? removed : removed.concat(["form"]));
+  // [Claude] Leave forms in, because cookie notices put their buttons in forms.
+  turndown.remove(["script", "style", "noscript", "template", "iframe", "svg", "canvas", "button", "select"]);
   turndown.addRule("controls", {
     filter: function (node) {
       return node.nodeName === "WEB-FETCH-CONTROL";
@@ -255,7 +249,7 @@ function webFetchExtract(raw, minMainContentChars, firstNumber) {
   });
 
   const body = document.body || document.documentElement;
-  if (numbered) number(body);
+  number(body);
   let markdown = "";
   let wholePage = true;
   if (!raw) {
@@ -277,7 +271,7 @@ function webFetchExtract(raw, minMainContentChars, firstNumber) {
     const copy = visibleCopy(body, !raw);
     markdown = copy ? turndown.turndown(copy) : "";
   }
-  if (numbered && !raw) {
+  if (!raw) {
     // [Claude] Add the dialogs that show, outermost only, because the main content leaves them out, and a cookie
     // [Claude] notice that covers the page is something to click.
     const shown = deepAll(document, (d) => isDialog(d) && shows(d)).filter((d) => !inDialog(d));
@@ -287,7 +281,7 @@ function webFetchExtract(raw, minMainContentChars, firstNumber) {
   }
   // [Claude] Make one space of the spaces before a number, where Turndown has already written one after a link.
   markdown = markdown.replace(/[ \t]+⟦/g, " ⟦").replace(/\n{3,}/g, "\n\n").trim();
-  if (numbered) globalThis.webFetchElements = { first: firstNumber, list: elements };
+  globalThis.webFetchElements = { first: firstNumber, list: elements };
   return JSON.stringify({
     title: document.title || "",
     address: location.href,

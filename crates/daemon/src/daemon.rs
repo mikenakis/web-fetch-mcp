@@ -10,7 +10,7 @@
 
 use crate::address::AddressPolicy;
 use crate::browser::{Browser, BrowserOptions};
-use crate::fetcher::Fetcher;
+use crate::fetcher::{Fetcher, describe};
 use crate::ipc::{self, Caller, Reply, Request};
 use crate::log_file::{self, Log};
 use crate::page::LIMITS;
@@ -19,7 +19,7 @@ use crate::server_link::{ServerLink, ServerLinkOptions};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use web_fetch_shared::{RESTART_CLOSE_CODE, ToolResult};
+use web_fetch_shared::{ClickArgs, FetchArgs, RESTART_CLOSE_CODE, ToolCall, ToolResult};
 
 /// [Claude] Is the environment variable that holds a command that prints the agent token, with which the daemon signs
 /// [Claude] in to the MCP server; the service sets it to read the token from a password manager, so no token lives in a file.
@@ -100,7 +100,7 @@ pub fn run() -> Result<(), String> {
             *link.lock().unwrap() = Some(ServerLink::start(ServerLinkOptions {
                 url,
                 token,
-                run_tool: Arc::new(move |args| match tool_fetcher.fetch(&args.url, args.start_index as usize, args.raw) {
+                run_tool: Arc::new(move |call| match tool_fetcher.run(call) {
                     Ok(text) => ToolResult::ok(text),
                     Err(error) => ToolResult::error(error),
                 }),
@@ -125,17 +125,14 @@ fn handle(fetcher: &Fetcher, log: &Log, link: &SharedLink, request: Request, _ca
     match (request.method.as_str(), request.path.as_str()) {
         ("POST", "/fetch") => {
             let body = &request.body;
-            let start_index = body.get("startIndex").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let text = |name: &str| body.get(name).and_then(Value::as_str).map(str::to_string);
+            let (url, page) = (text("url"), text("page"));
+            if url.is_none() && page.is_none() {
+                return Reply::new(400, json!({ "error": "The call has neither a url nor a page." }));
+            }
+            let start_index = body.get("startIndex").and_then(Value::as_u64).unwrap_or(0);
             let raw = body.get("raw").and_then(Value::as_bool).unwrap_or(false);
-            let (what, result) = match (body.get("page").and_then(Value::as_str), body.get("url").and_then(Value::as_str)) {
-                (Some(page), _) => (format!("piece {start_index} of {page} (raw {raw})"), timed(|| fetcher.piece(page, start_index, raw))),
-                (None, Some(_)) if start_index > 0 => {
-                    return Reply::new(400, json!({ "error": "A later piece is asked for by the id of the page, not by its address." }));
-                }
-                (None, Some(url)) => (format!("opening {url} (raw {raw})"), timed(|| fetcher.open(url, raw))),
-                (None, None) => return Reply::new(400, json!({ "error": "The call has neither a url nor a page." })),
-            };
-            reply(log, &what, result)
+            run_call(fetcher, log, &ToolCall::FetchPage(FetchArgs { url, page, start_index, raw }))
         }
         ("POST", "/click") => {
             let body = &request.body;
@@ -145,8 +142,7 @@ fn handle(fetcher: &Fetcher, log: &Log, link: &SharedLink, request: Request, _ca
                 return Reply::new(400, json!({ "error": "The call needs a page and the number of an element." }));
             };
             let raw = body.get("raw").and_then(Value::as_bool).unwrap_or(false);
-            let result = timed(|| fetcher.click(page, element, raw));
-            reply(log, &format!("clicking {element} on {page} (raw {raw})"), result)
+            run_call(fetcher, log, &ToolCall::ClickPage(ClickArgs { page: page.to_string(), element, raw }))
         }
         ("GET", "/health") => {
             Reply::new(200, json!({ "chrome": fetcher.browser().is_running(), "server": link.lock().unwrap().is_some() }))
@@ -162,14 +158,11 @@ fn handle(fetcher: &Fetcher, log: &Log, link: &SharedLink, request: Request, _ca
     }
 }
 
-fn timed(call: impl FnOnce() -> Result<String, String>) -> (Result<String, String>, f32) {
+/// [Claude] Runs a call of the command line, logs what it did and how long it took, and returns its reply.
+fn run_call(fetcher: &Fetcher, log: &Log, call: &ToolCall) -> Reply {
     let started = Instant::now();
-    let result = call();
-    (result, started.elapsed().as_secs_f32())
-}
-
-/// [Claude] Logs what a call did and how long it took, and returns its reply.
-fn reply(log: &Log, what: &str, (result, seconds): (Result<String, String>, f32)) -> Reply {
+    let result = fetcher.run(call);
+    let (what, seconds) = (describe(call), started.elapsed().as_secs_f32());
     match result {
         Ok(text) => {
             log(&format!("{what}: done in {seconds:.1} s"));

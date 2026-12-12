@@ -4,9 +4,7 @@
 
 use futures_util::future::join_all;
 use serde_json::{Map, Value, json};
-use web_fetch_shared::{
-    FetchArgs, SERVER_NAME, SERVER_TITLE, TOOL_NAME, ToolResult, check_arguments, server_instructions, tool_definition,
-};
+use web_fetch_shared::{SERVER_NAME, SERVER_TITLE, ToolCall, ToolResult, check_call, server_instructions, tool_definitions};
 
 pub const PROTOCOL_VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
@@ -31,11 +29,11 @@ fn truthy(value: Option<&Value>) -> bool {
 }
 
 /// [Claude] Returns the reply to one JSON-RPC message, or nothing for a notification, a response or junk.
-/// [Claude] `run_tool` loads a page on the browser machine, with arguments already checked; wrong arguments are answered here, so
+/// [Claude] `run_tool` runs a call on the browser machine, with arguments already checked; wrong arguments are answered here, so
 /// [Claude] that they are answered even while the browser machine is offline.
 pub async fn handle_rpc<R>(m: &Value, run_tool: &R) -> Option<Value>
 where
-    R: AsyncFn(FetchArgs) -> ToolResult,
+    R: AsyncFn(ToolCall) -> ToolResult,
 {
     // [Claude] Answer nothing to a response or junk.
     let message = m.as_object()?;
@@ -79,15 +77,13 @@ where
                 ok(json!({}))
             }
         }
-        Some("tools/list") => ok(json!({ "tools": [tool_definition()] })),
+        Some("tools/list") => ok(json!({ "tools": tool_definitions() })),
         Some("tools/call") => {
             let name = text(param("name"));
-            if name != TOOL_NAME {
-                return fail(-32602, format!("Unknown tool: {name}"));
-            }
-            let result = match check_arguments(param("arguments")) {
-                Ok(args) => run_tool(args).await,
-                Err(error) => ToolResult::error(error),
+            let result = match check_call(&name, param("arguments")) {
+                None => return fail(-32602, format!("Unknown tool: {name}")),
+                Some(Ok(call)) => run_tool(call).await,
+                Some(Err(error)) => ToolResult::error(error),
             };
             let mut reply = json!({ "content": [{ "type": "text", "text": result.text }] });
             if result.is_error {
@@ -125,7 +121,7 @@ impl HttpReply {
 /// [Claude] `body` is the text of the request body, which only a POST reads.
 pub async fn handle_mcp_http<R>(method: &str, body: &str, run_tool: &R) -> HttpReply
 where
-    R: AsyncFn(FetchArgs) -> ToolResult,
+    R: AsyncFn(ToolCall) -> ToolResult,
 {
     if method != "POST" {
         return HttpReply {
@@ -163,8 +159,8 @@ mod tests {
     use super::*;
     use futures_executor::block_on;
 
-    async fn ran(args: FetchArgs) -> ToolResult {
-        ToolResult::ok(format!("ran {} {} {}", args.url, args.start_index, args.raw))
+    async fn ran(call: ToolCall) -> ToolResult {
+        ToolResult::ok(serde_json::to_string(&call).unwrap())
     }
 
     #[test]
@@ -178,17 +174,21 @@ mod tests {
         assert_eq!(old["result"]["protocolVersion"], "2025-11-25");
         let list = rpc(json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).unwrap();
         let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["fetch_page"]);
-        let call = |args: Value| {
-            rpc(json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "fetch_page", "arguments": args}})).unwrap()["result"].clone()
+        assert_eq!(names, ["fetch_page", "click_page"]);
+        let call = |name: &str, args: Value| {
+            rpc(json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": name, "arguments": args}})).unwrap()["result"].clone()
         };
         assert_eq!(
-            call(json!({"url": "https://x.example", "start_index": 7}))["content"],
-            json!([{"type": "text", "text": "ran https://x.example 7 false"}])
+            call("fetch_page", json!({"page": "p7", "start_index": 7}))["content"],
+            json!([{"type": "text", "text": r#"{"tool":"fetch_page","page":"p7","start_index":7,"raw":false}"#}])
         );
-        let refused = call(json!({"start_index": 7}));
+        assert_eq!(
+            call("click_page", json!({"page": "p7", "element": 12}))["content"],
+            json!([{"type": "text", "text": r#"{"tool":"click_page","page":"p7","element":12,"raw":false}"#}])
+        );
+        let refused = call("fetch_page", json!({"start_index": 7}));
         assert_eq!(refused["isError"], true);
-        assert!(refused["content"][0]["text"].as_str().unwrap().contains("\"url\" is missing."));
+        assert!(refused["content"][0]["text"].as_str().unwrap().contains("Give \"url\", or \"page\" for an open page."));
         assert_eq!(rpc(json!({"jsonrpc": "2.0", "method": "notifications/initialized"})), None);
         let bad = rpc(json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "rm_rf"}})).unwrap();
         assert_eq!(bad["error"]["code"], -32602);

@@ -8,7 +8,7 @@ use std::time::Duration;
 use tungstenite::Message;
 use tungstenite::handshake::server::{Request, Response};
 use web_fetch::server_link::{ServerLink, ServerLinkOptions};
-use web_fetch_shared::{AgentToServer, FetchArgs, RESTART_CLOSE_CODE, ServerToAgent, ToolResult};
+use web_fetch_shared::{AgentToServer, ClickArgs, RESTART_CLOSE_CODE, ServerToAgent, ToolCall, ToolResult};
 
 fn read_message(ws: &mut tungstenite::WebSocket<std::net::TcpStream>) -> AgentToServer {
     loop {
@@ -30,7 +30,7 @@ fn the_link_signs_in_answers_calls_reports_chrome_and_closes_for_a_restart() {
     let link = ServerLink::start(ServerLinkOptions {
         url,
         token: "a-token-of-at-least-20-characters".into(),
-        run_tool: Arc::new(|args: &FetchArgs| ToolResult::ok(format!("loaded {} from {}", args.url, args.start_index))),
+        run_tool: Arc::new(|call: &ToolCall| ToolResult::ok(serde_json::to_string(call).unwrap())),
         chrome_running: Arc::new(move || chrome_seen.load(Ordering::SeqCst)),
         log: Arc::new(|_: &str| {}),
         ping: Duration::from_secs(30),
@@ -48,11 +48,11 @@ fn the_link_signs_in_answers_calls_reports_chrome_and_closes_for_a_restart() {
     assert!(matches!(read_message(&mut ws), AgentToServer::Hello { version, .. } if version == env!("CARGO_PKG_VERSION")));
     assert_eq!(read_message(&mut ws), AgentToServer::Chrome { running: true });
 
-    let call = ServerToAgent::Call { id: "c1".into(), args: FetchArgs { url: "https://x.example".into(), start_index: 7, raw: false } };
-    ws.send(Message::text(serde_json::to_string(&call).unwrap())).unwrap();
+    let call = ToolCall::ClickPage(ClickArgs { page: "p7".into(), element: 12, raw: false });
+    ws.send(Message::text(serde_json::to_string(&ServerToAgent::Call { id: "c1".into(), call: call.clone() }).unwrap())).unwrap();
     assert_eq!(
         read_message(&mut ws),
-        AgentToServer::Result { id: "c1".into(), text: "loaded https://x.example from 7".into(), is_error: false }
+        AgentToServer::Result { id: "c1".into(), text: serde_json::to_string(&call).unwrap(), is_error: false }
     );
 
     chrome.store(false, Ordering::SeqCst);
