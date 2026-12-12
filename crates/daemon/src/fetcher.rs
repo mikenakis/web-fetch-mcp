@@ -181,7 +181,7 @@ pub fn answer(id: &str, page: &LoadedPage, start_index: usize) -> Result<String,
     let more = if end < total { format!(" For more, call fetch_page again with page {id} and start_index {end}.") } else { String::new() };
     let status = page.status.map_or("unknown".to_string(), |s| s.to_string());
     Ok(format!(
-        "Page: {id}\nTitle: {}\nAddress: {}\nStatus: {status}\nCharacters {start_index} to {end} of {total}.{more}\n----\n{text}",
+        "Page: {id}\nTitle: {}\nAddress: {}\nStatus: {status}\nContent: whole page\nCharacters {start_index} to {end} of {total}.{more}\n----\n{text}",
         page.title, page.address
     ))
 }
@@ -252,7 +252,7 @@ mod tests {
         };
         let first = answer("p7", &page, 0).unwrap();
         assert!(first.starts_with(
-            "Page: p7\nTitle: T\nAddress: https://example.com/\nStatus: 200\nCharacters 0 to 15002 of 30002. For more, call fetch_page again with page p7 and start_index 15002.\n----\n"
+            "Page: p7\nTitle: T\nAddress: https://example.com/\nStatus: 200\nContent: whole page\nCharacters 0 to 15002 of 30002. For more, call fetch_page again with page p7 and start_index 15002.\n----\n"
         ), "{first}");
         let second = answer("p7", &page, 15002).unwrap();
         assert!(second.contains("Characters 15002 to 30002 of 30002.\n----\nbbb"));

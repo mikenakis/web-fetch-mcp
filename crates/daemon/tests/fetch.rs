@@ -130,17 +130,17 @@ fn pages_load_as_markdown_and_private_addresses_are_refused() {
 
     let answer = fetcher.open(&format!("{base}/article"), false).unwrap();
     assert!(answer.starts_with("Page: p"), "{answer}");
-    assert!(answer.contains(&format!("\nTitle: The article\nAddress: {base}/article\nStatus: 200\nCharacters ")), "{answer}");
+    assert!(answer.contains(&format!("\nTitle: The article\nAddress: {base}/article\nStatus: 200\nContent: whole page\n")), "{answer}");
     assert!(answer.contains("Paragraph 7 of the article"), "{answer}");
     assert!(answer.contains("Footer links") && !answer.contains("Hidden text"), "{answer}");
 
     let answer = fetcher.open(&format!("{base}/article"), true).unwrap();
-    assert!(answer.contains("Footer links"), "{answer}");
+    assert!(answer.contains("Content: whole page") && answer.contains("Footer links"), "{answer}");
     assert!(answer.contains(&format!("[Home]({base}/a)")), "{answer}");
     assert!(!answer.contains("Hidden text"), "{answer}");
 
     let answer = fetcher.open(&format!("{base}/short"), false).unwrap();
-    assert!(answer.contains("Just a [link]"), "{answer}");
+    assert!(answer.contains("Content: whole page") && answer.contains("Just a [link]"), "{answer}");
     assert!(!answer.contains("hidden = 1"), "{answer}");
 
     let answer = fetcher.open(&format!("{base}/late"), false).unwrap();
@@ -168,7 +168,7 @@ fn pages_load_as_markdown_and_private_addresses_are_refused() {
     let first = fetcher.open(&format!("{base}/long"), false).unwrap();
     let next: usize = first
         .lines()
-        .nth(4)
+        .nth(5)
         .and_then(|l| l.rsplit("start_index ").next())
         .and_then(|n| n.trim_end_matches('.').parse().ok())
         .unwrap_or_else(|| panic!("no next piece in {}", &first[..300]));

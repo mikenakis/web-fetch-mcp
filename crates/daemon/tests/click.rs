@@ -195,6 +195,7 @@ fn pages_stay_open_and_can_be_clicked() {
     // [Claude] A dialog over the page: left out of the page, in a section of its own, and clickable.
     let answer = fetcher.open(&format!("{base}/dialog"), false).unwrap();
     let dialog = page_of(&answer);
+    assert!(answer.contains("Content: whole page"), "{answer}");
     let section = answer.find("## Dialog on the page").unwrap_or_else(|| panic!("no dialog section in {answer}"));
     assert!(answer[..section].contains("Paragraph 7") && !answer[..section].contains("We use cookies"), "{answer}");
     assert!(answer[section..].contains("We use cookies for everything."), "{answer}");
