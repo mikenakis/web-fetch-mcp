@@ -66,6 +66,15 @@ fn serve(refused_port: u16) -> u16 {
                             article(8)
                         ),
                     ),
+                    "/contents" => (
+                        "200 OK",
+                        String::new(),
+                        "<html><head><title>Cards</title></head><body><h1>Results</h1>\
+                         <div style=\"display:contents\"><p>Washing machine one costs 764 euros.</p></div>\
+                         <div style=\"display:none\"><div style=\"display:contents\"><p>Hidden card</p></div></div>\
+                         </body></html>"
+                            .to_string(),
+                    ),
                     "/missing" => ("404 Not Found", String::new(), "<html><head><title>Gone</title></head><body><p>No such page.</p></body></html>".to_string()),
                     "/redirect-in" => ("302 Found", "Location: /article\r\n".to_string(), String::new()),
                     "/redirect-out" => {
@@ -135,6 +144,10 @@ fn pages_load_as_markdown_and_private_addresses_are_refused() {
 
     let answer = fetcher.fetch(&format!("{base}/late"), 0, false).unwrap();
     assert!(answer.contains("Paragraph 7 of the article"), "{answer}");
+
+    let answer = fetcher.fetch(&format!("{base}/contents"), 0, false).unwrap();
+    assert!(answer.contains("Washing machine one costs 764 euros."), "{answer}");
+    assert!(!answer.contains("Hidden card"), "{answer}");
 
     let answer = fetcher.fetch(&format!("{base}/missing"), 0, false).unwrap();
     assert!(answer.contains("Status: 404") && answer.contains("No such page."), "{answer}");

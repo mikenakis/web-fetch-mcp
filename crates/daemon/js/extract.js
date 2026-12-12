@@ -18,7 +18,7 @@ function webFetchExtract(raw, minMainContentChars) {
     for (let i = 0; i < lives.length && i < copies.length; i++) {
       const element = lives[i];
       const name = element.localName;
-      if (invisible.has(name) || (element.checkVisibility && !element.checkVisibility()) || (withoutDialogs && isDialog(element))) {
+      if (invisible.has(name) || isHidden(element) || (withoutDialogs && isDialog(element))) {
         dropped.push(copies[i]);
       } else if (name === "a" && element.href) {
         copies[i].setAttribute("href", element.href);
@@ -30,6 +30,16 @@ function webFetchExtract(raw, minMainContentChars) {
       if (element !== copy) element.remove();
     }
     return copy;
+  }
+
+  // [Claude] Returns whether an element doesn't show.
+  // PEARL: [Claude] checkVisibility() returns false for an element with `display: contents`, because such an element
+  // [Claude] has no box of its own, although its children show as if they were in its parent.
+  // [Claude] The product cards of Coolblue and Gamma are such elements, so such an element is kept, and its children
+  // [Claude] are judged one by one.
+  function isHidden(element) {
+    if (!element.checkVisibility || element.checkVisibility()) return false;
+    return getComputedStyle(element).display !== "contents";
   }
 
   // [Claude] Returns whether an element is a dialog, such as the cookie notice that covers bol.com, which Readability
