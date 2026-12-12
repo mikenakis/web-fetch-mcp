@@ -1,0 +1,32 @@
+[package]
+name = "web-fetch-mcp"
+description = "Web Fetch MCP on the browser machine: the daemon that loads pages in Chrome, the command-line tool, and the deploy tool of the MCP server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "web_fetch"
+path = "src/lib.rs"
+
+[[bin]]
+name = "web-fetch-mcp"
+path = "src/main.rs"
+
+[dependencies]
+serde_json.workspace = true
+url = "2"
+libc = "0.2"
+interprocess = "2"
+humantime = "2"
+
+[build-dependencies]
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
+sha2 = "0.10"
+base64 = "0.23"
+flate2 = "1"
+tar = "0.4"
+
+[lints]
+workspace = true

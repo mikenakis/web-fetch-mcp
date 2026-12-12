@@ -1,0 +1,24 @@
+# [Claude] The daemon of Web Fetch MCP as a systemd user service.
+# [Claude] Install: systemctl --user link ~/projects/web-fetch-mcp/deploy/web-fetch-mcp.service
+# [Claude]          systemctl --user enable --now web-fetch-mcp
+# [Claude]          loginctl enable-linger   (so that it starts at boot, without logging in)
+# [Claude] Logs:    journalctl --user -u web-fetch-mcp -f, and ~/.web-fetch-mcp/daemon.log
+
+[Unit]
+Description=Web Fetch MCP daemon (loads web pages for Claude in a Chrome of its own)
+After=network-online.target web-fetch-screen.service
+Wants=network-online.target
+Requires=web-fetch-screen.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/web-fetch-mcp
+Environment=PATH=%h/.local/bin:%h/.cargo/bin:/usr/local/bin:/usr/bin:/bin
+Environment=DISPLAY=:2
+# [Claude] The program is built by cargo build --release, which web-fetch-mcp restart runs first.
+ExecStart=%h/projects/web-fetch-mcp/target/release/web-fetch-mcp daemon
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

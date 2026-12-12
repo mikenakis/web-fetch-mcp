@@ -1,0 +1,123 @@
+//! [Claude] web-fetch-mcp: the command-line tool of Web Fetch MCP.
+//!
+//!   web-fetch-mcp daemon                              run the daemon (systemd runs it as the service web-fetch-mcp)
+//!   web-fetch-mcp fetch <url> [--start N] [--raw]     print what fetch_page would answer
+//!   web-fetch-mcp restart                             build the program and restart the service
+
+use crate::address::AddressPolicy;
+use crate::browser::{Browser, BrowserOptions};
+use crate::fetcher::Fetcher;
+use crate::ipc::{self, CallError};
+use crate::page::LIMITS;
+use crate::paths;
+use serde_json::json;
+use std::process::Command;
+use std::sync::Arc;
+
+const USAGE: &str = "web-fetch-mcp daemon
+    Runs the daemon: keeps one Chrome running on the screen in DISPLAY, with its own profile, and loads the pages
+    asked for. systemd runs it as the user service web-fetch-mcp.
+
+web-fetch-mcp fetch <url> [--start <N>] [--raw]
+    Prints what the tool fetch_page would answer for the page at <url>: a header and up to 20,000 characters of the
+    page as Markdown, starting at character <N> (default 0). With --raw, the whole page instead of its main content.
+    Uses the Chrome of the daemon when the daemon runs; otherwise starts a Chrome of its own with the same profile,
+    on the screen in DISPLAY, or without a window when DISPLAY is not set.
+
+web-fetch-mcp restart
+    Builds the program (cargo build --release) and restarts the service web-fetch-mcp.
+
+Environment:
+  WEB_FETCH_STATE_DIR     The state folder (default: ~/.web-fetch-mcp): the log, and the socket of the daemon.
+  WEB_FETCH_PROFILE_DIR   The profile of Chrome (default: ~/.local/share/web-fetch-mcp/chrome-profile).
+  WEB_FETCH_CHROME        The program of Chrome (default: google-chrome).";
+
+/// [Claude] Runs the command line `args` and returns the exit code.
+pub fn main(args: Vec<String>) -> i32 {
+    let result = match args.first().map(String::as_str) {
+        Some("daemon") => crate::daemon::run(),
+        Some("fetch") => fetch(&args[1..]),
+        Some("restart") => restart(),
+        Some("help" | "--help" | "-h") | None => {
+            println!("{USAGE}");
+            Ok(())
+        }
+        Some(other) => Err(format!("Unknown command: {other}\n\n{USAGE}")),
+    };
+    match result {
+        Ok(()) => 0,
+        Err(message) => {
+            eprintln!("{message}");
+            1
+        }
+    }
+}
+
+fn fetch(args: &[String]) -> Result<(), String> {
+    let mut url = None;
+    let mut start_index = 0usize;
+    let mut raw = false;
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--raw" => raw = true,
+            "--start" => {
+                start_index = args
+                    .next()
+                    .and_then(|n| n.parse().ok())
+                    .ok_or("--start needs a number of characters.")?;
+            }
+            _ if url.is_none() && !arg.starts_with("--") => url = Some(arg.clone()),
+            _ => return Err(format!("Unexpected argument: {arg}")),
+        }
+    }
+    let url = url.ok_or("fetch needs the address of a page.")?;
+    let socket = paths::socket_path(&paths::state_dir());
+    let text = match ipc::call(&socket, "POST", "/fetch", Some(&json!({ "url": url, "startIndex": start_index, "raw": raw }))) {
+        Ok(reply) => reply["text"].as_str().unwrap_or_default().to_string(),
+        Err(CallError::Refused(_, message)) => return Err(message),
+        Err(CallError::Io(e)) => return Err(format!("The daemon failed to answer: {e}")),
+        Err(CallError::NotRunning) => fetch_here(&url, start_index, raw)?,
+    };
+    println!("{text}");
+    Ok(())
+}
+
+/// [Claude] Loads the page with a Chrome of this command, for when the daemon doesn't run.
+fn fetch_here(url: &str, start_index: usize, raw: bool) -> Result<String, String> {
+    let log: crate::log_file::Log = Arc::new(|line: &str| eprintln!("{line}"));
+    let browser = Browser::new(
+        BrowserOptions {
+            chrome: BrowserOptions::default_chrome(),
+            profile_dir: paths::profile_dir(),
+            headless: std::env::var_os("DISPLAY").is_none_or(|d| d.is_empty()),
+            keep_running: false,
+            chrome_log: None,
+        },
+        log,
+    );
+    let fetcher = Fetcher::new(browser.clone(), AddressPolicy::default(), LIMITS);
+    let result = fetcher.fetch(url, start_index, raw);
+    browser.shutdown();
+    result
+}
+
+fn restart() -> Result<(), String> {
+    let root = paths::repo_root();
+    let built = Command::new("cargo")
+        .args(["build", "--release"])
+        .current_dir(&root)
+        .status()
+        .map_err(|e| format!("cargo can't be started: {e}"))?;
+    if !built.success() {
+        return Err("The build failed, so the service was not restarted.".to_string());
+    }
+    let restarted = Command::new("systemctl")
+        .args(["--user", "restart", "web-fetch-mcp"])
+        .status()
+        .map_err(|e| format!("systemctl can't be started: {e}"))?;
+    if !restarted.success() {
+        return Err("systemctl failed to restart the service web-fetch-mcp.".to_string());
+    }
+    Ok(())
+}

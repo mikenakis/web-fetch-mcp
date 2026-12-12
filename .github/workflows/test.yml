@@ -1,0 +1,15 @@
+# [Claude] Runs the tests and Clippy on Linux, the only system the daemon runs on.
+# [Claude] Clippy runs with warnings as errors, because the build must not warn.
+# [Claude] The runner image comes with Google Chrome, which the tests of loading pages use.
+name: test
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
