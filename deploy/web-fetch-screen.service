@@ -8,7 +8,8 @@ After=network-online.target
 
 [Service]
 ExecStart=%h/projects/web-fetch-mcp/bin/web-fetch-screen
-# [Claude] Xvnc fails when it starts before Tailscale has its address, so it is restarted until the address is there.
+# [Claude] Xvnc fails when it starts before the machine has the address it listens on (such as a Tailscale address), so
+# [Claude] it is restarted until the address is there.
 Restart=always
 RestartSec=10
 

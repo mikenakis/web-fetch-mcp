@@ -1,14 +1,21 @@
 #!/usr/bin/env bash
 # [Claude] Runs the virtual screen :2 of Web Fetch MCP: Xvnc, which is an X server and a VNC server in one, and the window
 # [Claude] manager Openbox on it, so that the window of its Chrome gets a frame and can be moved and resized over VNC.
-# [Claude] Xvnc listens only on the Tailscale address of the browser machine, so only the devices of the tailnet reach the screen,
-# [Claude] and it asks for no VNC password, because the tailnet admits only the devices of its owner.
-# [Claude] The VNC address is port 5902.
+# [Claude] Xvnc listens on port 5902 of the address WEB_FETCH_SCREEN_ADDRESS only, 127.0.0.1 by default.
+# [Claude] Xvnc asks for no VNC password, so any other address must be one that only trusted devices reach, such as the
+# [Claude] Tailscale address of the machine.
+# [Claude] WEB_FETCH_SCREEN_ADDRESS is taken from the environment, else from the git-ignored file
+# [Claude] deploy/web-fetch-screen.env, made from deploy/web-fetch-screen.example.env.
 set -euo pipefail
 
-tailscale_address=100.100.1.2
+settings="$(dirname "$(readlink -f "$0")")/../deploy/web-fetch-screen.env"
+if [[ -z "${WEB_FETCH_SCREEN_ADDRESS:-}" && -f "$settings" ]]; then
+	# shellcheck source=/dev/null
+	source "$settings"
+fi
+address="${WEB_FETCH_SCREEN_ADDRESS:-127.0.0.1}"
 
-/usr/bin/Xvnc :2 -geometry 1600x1000 -depth 24 -SecurityTypes None -localhost no -interface "$tailscale_address" \
+/usr/bin/Xvnc :2 -geometry 1600x1000 -depth 24 -SecurityTypes None -localhost no -interface "$address" \
 	-rfbport 5902 -AlwaysShared -desktop "Web Fetch MCP" &
 xvnc_pid=$!
 for _ in $(seq 50); do

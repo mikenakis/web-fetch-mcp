@@ -1,2 +1,4 @@
 # [Claude] What cargo builds.
 /target/
+# [Claude] The local settings of the virtual screen, made from deploy/web-fetch-screen.example.env.
+/deploy/web-fetch-screen.env
