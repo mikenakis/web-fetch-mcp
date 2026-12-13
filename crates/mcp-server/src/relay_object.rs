@@ -1,5 +1,5 @@
-//! [Claude] The Durable Object Relay: it holds the hibernatable WebSocket of the daemon on the browser machine and forwards each
-//! [Claude] call of fetch_page and click_page to it.
+//! [Claude] The Durable Object Relay: it holds the hibernatable WebSocket of the daemon on the browser machine and
+//! [Claude] forwards each call of fetch_page and click_page to it.
 //! [Claude] The Worker reaches it through `fetch` on its stub, at three internal paths:
 //! [Claude]   /status   what /health tells about the daemon
 //! [Claude]   /call     runs a call on the browser machine, POST ToolCall, answers a ToolResult

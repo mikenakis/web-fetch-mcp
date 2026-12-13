@@ -1,5 +1,5 @@
-//! [Claude] Deploys the MCP server (crates/mcp-server) to Cloudflare, on web-fetch.example.com unless `--domain` names
-//! [Claude] another.
+//! [Claude] Deploys the MCP server (crates/mcp-server) to Cloudflare, on the domain that `--domain` names, else on the
+//! [Claude] setting WEB_FETCH_DOMAIN.
 //! [Claude] It builds the Rust crate to WebAssembly, runs wasm-bindgen on it, downloads the pinned OAuth library, and
 //! [Claude] uploads the modules through the API of Cloudflare, with the bindings of the Worker; then it turns off the
 //! [Claude] workers.dev address and serves the Worker on its domain.
@@ -7,6 +7,7 @@
 //! [Claude]        web-fetch-mcp deploy --secret NAME [--script NAME]   (the value comes from the standard input)
 //! [Claude] Copied from Voice Control MCP (crates/daemon/src/deploy.rs), without its configuration.
 
+use crate::settings;
 use base64::Engine;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha512};
@@ -18,9 +19,6 @@ use std::time::Duration;
 /// [Claude] Is the name of the Worker on Cloudflare unless `--script` names another.
 const DEFAULT_SCRIPT: &str = "web-fetch-mcp";
 
-/// [Claude] Is the domain that the Worker is served on unless `--domain` names another.
-const DEFAULT_DOMAIN: &str = "web-fetch.example.com";
-
 const COMPATIBILITY_DATE: &str = "2026-10-01";
 
 /// [Claude] The OAuth library is the only JavaScript dependency of the Worker; it is taken from the npm registry at
@@ -30,9 +28,6 @@ const OAUTH_TARBALL: &str = "https://registry.npmjs.org/@cloudflare/workers-oaut
 const OAUTH_INTEGRITY: &str =
     "sha512-ayo6Z8DBHdAxwDpplFU8BrEoxoSn6wNo+E7ypTENRHUOc8R89A8/+nZ+a8pMZjjXzF0JXfpYXhw/7qqG+DC18Q==";
 const OAUTH_FILE_IN_TARBALL: &str = "package/dist/oauth-provider.js";
-
-/// [Claude] Is the migration tag with which a new Worker creates the class Relay.
-const MIGRATION_TAG: &str = "v1";
 
 const API: &str = "https://api.cloudflare.com/client/v4";
 
@@ -91,7 +86,16 @@ pub fn run(args: &[String]) -> Result<(), String> {
     if let Some(name) = &options.secret {
         return set_secret(&state, &options.script, name);
     }
-    let domain = options.domain.clone().unwrap_or_else(|| DEFAULT_DOMAIN.to_string());
+    let domain = match options.domain.clone() {
+        Some(domain) => domain,
+        None => settings::get(&state, settings::DOMAIN)?.ok_or_else(|| {
+            format!(
+                "Give the domain of the MCP server with --domain, or set {} in {}.",
+                settings::DOMAIN,
+                settings::file(&state).display()
+            )
+        })?,
+    };
 
     let root = repo_root()?;
     let oauth = oauth_library(&state.join("cache"))?;
@@ -101,7 +105,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let size: usize = modules.iter().map(|m| m.bytes.len()).sum();
 
     if options.dry_run {
-        let metadata = metadata(&domain, "<the id of the namespace OAUTH_KV>", true);
+        let metadata = metadata(&domain, "<the id of the namespace OAUTH_KV>");
         println!("Built the Worker in {}: {} modules, {} KiB:", bundle.dir.display(), modules.len(), size / 1024);
         for module in &modules {
             println!("  {} ({} bytes)", module.name, module.bytes.len());
@@ -113,13 +117,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
 
     let cloudflare = Cloudflare::new(&state)?;
     let script = &options.script;
-    let settings = cloudflare.script_settings(script)?;
-    let is_new = settings.is_none();
-    let kv = match settings.as_ref().and_then(|s| binding_value(s, "OAUTH_KV", "namespace_id")) {
+    let existing = cloudflare.script_settings(script)?;
+    let is_new = existing.is_none();
+    let kv = match existing.as_ref().and_then(|s| binding_value(s, "OAUTH_KV", "namespace_id")) {
         Some(id) => id,
         None => cloudflare.kv_namespace(&format!("{script}-OAUTH_KV"))?,
     };
-    let metadata = metadata(&domain, &kv, is_new);
+    let metadata = metadata(&domain, &kv);
     let body = multipart(&metadata, &modules);
     cloudflare.call(
         "PUT",
@@ -347,12 +351,13 @@ fn locked_version(lock: &str, name: &str) -> Option<String> {
     None
 }
 
-/// [Claude] Returns the metadata of the upload: the main module, the bindings and, for a new Worker, the migration that
-/// [Claude] creates the class Relay.
+/// [Claude] Returns the metadata of the upload: the main module, the bindings, and the Durable Object class Relay.
+/// [Claude] The class is declared in `exports` rather than in `migrations`, because Cloudflare reconciles `exports`
+/// [Claude] against the deployed Worker on each upload and so needs no list of the steps applied before.
 /// [Claude] The secrets (AGENT_TOKEN, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, ALLOWED_GITHUB_IDS, and TEST_MCP_TOKEN on the
 /// [Claude] test copy) are set apart from the upload, so `keep_bindings` keeps them.
-fn metadata(domain: &str, kv_namespace: &str, is_new: bool) -> Value {
-    let mut metadata = json!({
+fn metadata(domain: &str, kv_namespace: &str) -> Value {
+    json!({
         "main_module": "entry.js",
         "compatibility_date": COMPATIBILITY_DATE,
         // CIMD client lookups must not reach private addresses (SSRF protection, workers-oauth-provider).
@@ -363,13 +368,10 @@ fn metadata(domain: &str, kv_namespace: &str, is_new: bool) -> Value {
             { "type": "kv_namespace", "name": "OAUTH_KV", "namespace_id": kv_namespace },
             { "type": "plain_text", "name": "PUBLIC_URL", "text": format!("https://{domain}") },
         ],
+        "exports": { "Relay": { "type": "durable-object", "storage": "sqlite" } },
         "keep_bindings": ["secret_text"],
         "observability": { "enabled": true },
-    });
-    if is_new {
-        metadata["migrations"] = json!({ "new_tag": MIGRATION_TAG, "new_sqlite_classes": ["Relay"] });
-    }
-    metadata
+    })
 }
 
 /// [Claude] Represents the body of a request, with its content type.
@@ -438,29 +440,17 @@ struct Cloudflare {
 }
 
 impl Cloudflare {
-    /// [Claude] Returns the API with the token from CLOUDFLARE_API_TOKEN, and the account id from CLOUDFLARE_ACCOUNT_ID,
-    /// [Claude] else from the file cloudflare-account-id of the state folder.
-    /// [Claude] The token is never read from a file, because it lives in a password manager, from which the caller passes it on.
+    /// [Claude] Returns the API with the token and the account id of the settings CLOUDFLARE_API_TOKEN and
+    /// [Claude] CLOUDFLARE_ACCOUNT_ID.
     fn new(state: &Path) -> Result<Cloudflare, String> {
-        let token = std::env::var("CLOUDFLARE_API_TOKEN").unwrap_or_default().trim().to_string();
-        if token.is_empty() {
-            return Err("Set CLOUDFLARE_API_TOKEN from a password manager: CLOUDFLARE_API_TOKEN=$(cat ~/.cloudflare-api-token).".into());
-        }
-        let setting = |variable: &str, file: &str| -> Result<String, String> {
-            if let Ok(value) = std::env::var(variable)
-                && !value.trim().is_empty()
-            {
-                return Ok(value.trim().to_string());
-            }
-            let path = state.join(file);
-            std::fs::read_to_string(&path)
-                .map(|text| text.trim().to_string())
-                .map_err(|e| format!("Set {variable}, or put it in {}: {e}", path.display()))
+        let setting = |name: &str| -> Result<String, String> {
+            settings::get(state, name)?
+                .ok_or_else(|| format!("Set {name}, in the environment or in {}.", settings::file(state).display()))
         };
         Ok(Cloudflare {
             agent: agent(),
-            token,
-            account: setting("CLOUDFLARE_ACCOUNT_ID", "cloudflare-account-id")?,
+            token: setting(settings::CLOUDFLARE_API_TOKEN)?,
+            account: setting(settings::CLOUDFLARE_ACCOUNT_ID)?,
         })
     }
 
@@ -580,11 +570,11 @@ mod tests {
     }
 
     #[test]
-    fn a_new_worker_gets_the_migration_and_an_existing_one_keeps_its_own() {
-        let new = metadata("x.example", "kv", true);
-        assert_eq!(new["migrations"], json!({ "new_tag": "v1", "new_sqlite_classes": ["Relay"] }));
-        assert_eq!(new["bindings"][2]["text"], "https://x.example");
-        assert!(metadata("x.example", "kv", false).get("migrations").is_none());
+    fn the_relay_is_declared_in_the_exports() {
+        let metadata = metadata("x.example", "kv");
+        assert_eq!(metadata["exports"], json!({ "Relay": { "type": "durable-object", "storage": "sqlite" } }));
+        assert!(metadata.get("migrations").is_none());
+        assert_eq!(metadata["bindings"][2]["text"], "https://x.example");
     }
 
     #[test]

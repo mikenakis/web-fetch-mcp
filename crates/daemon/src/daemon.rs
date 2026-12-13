@@ -15,49 +15,36 @@ use crate::ipc::{self, Caller, Reply, Request};
 use crate::log_file::{self, Log};
 use crate::page::LIMITS;
 use crate::paths;
+use crate::settings;
 use crate::server_link::{ServerLink, ServerLinkOptions};
 use serde_json::{Value, json};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use web_fetch_shared::{ClickArgs, FetchArgs, RESTART_CLOSE_CODE, ToolCall, ToolResult};
 
-/// [Claude] Is the environment variable that holds a command that prints the agent token, with which the daemon signs
-/// [Claude] in to the MCP server; the service sets it to read the token from a password manager, so no token lives in a file.
-pub const AGENT_TOKEN_COMMAND_VARIABLE: &str = "WEB_FETCH_AGENT_TOKEN_COMMAND";
-
-/// [Claude] Is the environment variable that names the agent endpoint of the MCP server, for the test copy.
-pub const SERVER_VARIABLE: &str = "WEB_FETCH_SERVER";
-
-/// [Claude] Is the agent endpoint of the MCP server unless SERVER_VARIABLE names another.
-pub const DEFAULT_SERVER: &str = "wss://web-fetch.example.com/agent";
-
-/// [Claude] Returns the agent token, by running the command in AGENT_TOKEN_COMMAND_VARIABLE, or nothing when the
-/// [Claude] variable is not set, in which case the daemon serves only the command line.
-pub fn agent_token() -> Result<Option<String>, String> {
-    let command = std::env::var(AGENT_TOKEN_COMMAND_VARIABLE).unwrap_or_default();
-    if command.trim().is_empty() {
+/// [Claude] Returns the agent endpoint of the MCP server and the agent token, from the settings in `state_dir`, or
+/// [Claude] nothing when there is no agent token, in which case the daemon serves only the command line.
+pub fn server_settings(state_dir: &Path) -> Result<Option<(String, String)>, String> {
+    let Some(token) = settings::get(state_dir, settings::AGENT_TOKEN)? else {
         return Ok(None);
-    }
-    let output = std::process::Command::new("sh")
-        .args(["-c", &command])
-        .stdin(std::process::Stdio::null())
-        .output()
-        .map_err(|e| format!("The agent token command can't be started ({command}): {e}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "The agent token command failed ({command}, {}): {}",
-            output.status,
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
-    let token = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    };
     // [Claude] Check the form of the token without showing it, because the message goes to the log.
     if token.chars().count() < 20 || token.chars().any(char::is_whitespace) {
         return Err(format!(
-            "The agent token command ({command}) printed no agent token: an agent token is a single word of at least 20 characters."
+            "{} is not an agent token: an agent token is a single word of at least 20 characters.",
+            settings::AGENT_TOKEN
         ));
     }
-    Ok(Some(token))
+    let domain = settings::get(state_dir, settings::DOMAIN)?.ok_or_else(|| {
+        format!(
+            "{} is set but {} is not, so the daemon doesn't know where the MCP server is. Set it in {}.",
+            settings::AGENT_TOKEN,
+            settings::DOMAIN,
+            settings::file(state_dir).display()
+        )
+    })?;
+    Ok(Some((format!("wss://{domain}/agent"), token)))
 }
 
 /// [Claude] Keeps the server link of the daemon, if it has one, where the handler of the local socket can stop it.
@@ -93,9 +80,8 @@ pub fn run() -> Result<(), String> {
     )
     .map_err(|e| format!("The daemon can't listen on {socket}: {e}"))?;
     log(&format!("Web Fetch MCP daemon {} started; listening on {socket}", env!("CARGO_PKG_VERSION")));
-    match agent_token() {
-        Ok(Some(token)) => {
-            let url = std::env::var(SERVER_VARIABLE).ok().filter(|u| !u.is_empty()).unwrap_or_else(|| DEFAULT_SERVER.to_string());
+    match server_settings(&state_dir) {
+        Ok(Some((url, token))) => {
             let (tool_fetcher, chrome_fetcher) = (fetcher.clone(), fetcher.clone());
             *link.lock().unwrap() = Some(ServerLink::start(ServerLinkOptions {
                 url,
@@ -110,7 +96,7 @@ pub fn run() -> Result<(), String> {
                 pong: Duration::from_secs(10),
             }));
         }
-        Ok(None) => log(&format!("{AGENT_TOKEN_COMMAND_VARIABLE} is not set, so the daemon serves only the command line.")),
+        Ok(None) => log(&format!("{} is not set, so the daemon serves only the command line.", settings::AGENT_TOKEN)),
         Err(error) => log(&format!("{error} The daemon serves only the command line.")),
     }
     if let Err(e) = browser.cdp() {

@@ -4,6 +4,7 @@
 //!   web-fetch-mcp fetch <url> [--raw]                 print what fetch_page would answer
 //!   web-fetch-mcp fetch --tab <id> [--start N] [--raw]
 //!   web-fetch-mcp click <tab> <element> [--raw]       print what click_page would answer
+//!   web-fetch-mcp install                             install and start the services of the browser machine
 //!   web-fetch-mcp restart                             build the program and restart the service
 //!   web-fetch-mcp deploy [options]                    deploy the MCP server to Cloudflare (see deploy.rs)
 
@@ -14,6 +15,7 @@ use crate::ipc::{self, CallError};
 use crate::page::LIMITS;
 use crate::paths;
 use serde_json::json;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
@@ -37,26 +39,34 @@ web-fetch-mcp click <tab> <element> [--raw]
     Prints what the tool click_page would answer: clicks the thing numbered <element> on the page in the open tab
     <tab>, waits for the page to settle, and prints the page as it is then, with new numbers. Needs the daemon.
 
+web-fetch-mcp install
+    Installs the systemd user services web-fetch-screen and web-fetch-mcp from the files in the deploy folder of the
+    repository, with the paths of this program and of its repository, and (re)starts them.
+
 web-fetch-mcp restart
     Builds the program (cargo build --release) and restarts the service web-fetch-mcp. The MCP server holds the calls
     that come in meanwhile, for up to 30 seconds.
 
 web-fetch-mcp deploy [--script <NAME>] [--domain <DOMAIN>] [--dry-run]
     Builds the MCP server and deploys it to Cloudflare as the Worker <NAME> (default: web-fetch-mcp) on <DOMAIN>
-    (default: web-fetch.example.com). Needs CLOUDFLARE_API_TOKEN, and CLOUDFLARE_ACCOUNT_ID or the file
-    cloudflare-account-id in the state folder.
+    (default: the setting WEB_FETCH_DOMAIN). Needs the settings CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
 
 web-fetch-mcp deploy --secret <NAME> [--script <NAME>]
     Sets the secret <NAME> of the Worker to the first line of the standard input.
 
 Environment:
-  WEB_FETCH_STATE_DIR     The state folder (default: ~/.web-fetch-mcp): the log, and the socket of the daemon.
+  WEB_FETCH_STATE_DIR     The state folder (default: ~/.web-fetch-mcp): the settings file settings.env, the log, and
+                          the socket of the daemon.
   WEB_FETCH_PROFILE_DIR   The profile of Chrome (default: ~/.local/share/web-fetch-mcp/chrome-profile).
   WEB_FETCH_CHROME        The program of Chrome (default: google-chrome).
-  WEB_FETCH_AGENT_TOKEN_COMMAND
-                          A command that prints the agent token, with which the daemon connects to the MCP server.
-                          Without it, the daemon serves only the command line.
-  WEB_FETCH_SERVER        The agent endpoint of the MCP server (default: wss://web-fetch.example.com/agent).";
+
+Settings, each taken from the environment, else from settings.env in the state folder (lines of NAME=value, readable
+by its owner only):
+  WEB_FETCH_DOMAIN        The domain of the MCP server, such as web-fetch.example.com.
+  WEB_FETCH_AGENT_TOKEN   The token with which the daemon connects to the MCP server. Without it, the daemon serves
+                          only the command line.
+  CLOUDFLARE_API_TOKEN    The API token of Cloudflare, for deploy.
+  CLOUDFLARE_ACCOUNT_ID   The id of the Cloudflare account, for deploy.";
 
 /// [Claude] Runs the command line `args` and returns the exit code.
 pub fn main(args: Vec<String>) -> i32 {
@@ -64,6 +74,7 @@ pub fn main(args: Vec<String>) -> i32 {
         Some("daemon") => crate::daemon::run(),
         Some("fetch") => fetch(&args[1..]),
         Some("click") => click(&args[1..]),
+        Some("install") => install(),
         Some("restart") => restart(),
         Some("deploy") => crate::deploy::run(&args[1..]),
         Some("help" | "--help" | "-h") | None => {
@@ -179,7 +190,8 @@ fn restart() -> Result<(), String> {
         return Err("The build failed, so the service was not restarted.".to_string());
     }
     // [Claude] Close the server link of the running daemon with the close code of a restart first, so that the MCP
-    // [Claude] server holds the calls that come in meanwhile instead of answering that the browser machine is not connected.
+    // [Claude] server holds the calls that come in meanwhile instead of answering that the browser machine is not
+    // [Claude] connected.
     // [Claude] A daemon that doesn't run has no link to close.
     let socket = paths::socket_path(&paths::state_dir());
     match ipc::call(&socket, "POST", "/restarting", None) {
@@ -195,4 +207,46 @@ fn restart() -> Result<(), String> {
         return Err("systemctl failed to restart the service web-fetch-mcp.".to_string());
     }
     Ok(())
+}
+
+/// [Claude] Lists the systemd user services of the browser machine, in the order in which they start.
+const SERVICES: [&str; 2] = ["web-fetch-screen", "web-fetch-mcp"];
+
+/// [Claude] Installs the services of SERVICES from their files in the deploy folder of the repository, with @PROGRAM@
+/// [Claude] replaced by the path of this program and @REPOSITORY@ by the path of the repository, and (re)starts them.
+fn install() -> Result<(), String> {
+    let root = paths::repo_root().canonicalize().map_err(|e| format!("The repository can't be found: {e}"))?;
+    let program = std::env::current_exe().map_err(|e| format!("The path of this program can't be found: {e}"))?;
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| paths::home().join(".config"));
+    let units = config.join("systemd").join("user");
+    std::fs::create_dir_all(&units).map_err(|e| format!("{} can't be made: {e}", units.display()))?;
+    // [Claude] Double every `%` of the paths, because systemd reads `%` as the start of a specifier.
+    let escape = |path: &Path| path.to_string_lossy().replace('%', "%%");
+    for service in SERVICES {
+        let template = root.join("deploy").join(format!("{service}.service"));
+        let text = std::fs::read_to_string(&template).map_err(|e| format!("{} can't be read: {e}", template.display()))?;
+        let text = text.replace("@PROGRAM@", &escape(&program)).replace("@REPOSITORY@", &escape(&root));
+        let unit = units.join(format!("{service}.service"));
+        // [Claude] Remove the unit first, because it may be a link to the template, which writing would overwrite.
+        let _ = std::fs::remove_file(&unit);
+        std::fs::write(&unit, text).map_err(|e| format!("{} can't be written: {e}", unit.display()))?;
+        println!("Installed {}.", unit.display());
+    }
+    systemctl(&["daemon-reload"])?;
+    systemctl(&[&["enable"], &SERVICES[..]].concat())?;
+    systemctl(&[&["restart"], &SERVICES[..]].concat())?;
+    println!("Started {}. To start them at boot, before anyone logs in, run: loginctl enable-linger", SERVICES.join(" and "));
+    Ok(())
+}
+
+fn systemctl(args: &[&str]) -> Result<(), String> {
+    let status = Command::new("systemctl")
+        .arg("--user")
+        .args(args)
+        .status()
+        .map_err(|e| format!("systemctl can't be started: {e}"))?;
+    if status.success() { Ok(()) } else { Err(format!("systemctl --user {} failed.", args.join(" "))) }
 }

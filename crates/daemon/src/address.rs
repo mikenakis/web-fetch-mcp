@@ -1,6 +1,6 @@
 //! [Claude] The checks of the addresses that Chrome loads: only `http` and `https`, and only hosts on the public
-//! [Claude] internet, so that a page cannot make Claude read the router, Syncthing, the CDP port of the bills browser or
-//! [Claude] anything else on the home network or the tailnet.
+//! [Claude] internet, so that a page cannot make Claude read the router or anything else on the home network or on a
+//! [Claude] Tailscale network.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs as _};
 use url::{Host, Url};
@@ -52,8 +52,8 @@ impl AddressPolicy {
 }
 
 /// [Claude] Returns whether `ip` is an address on the public internet: none of loopback, the private and shared ranges
-/// [Claude] (the tailnet is in 100.64.0.0/10), link-local, multicast, and the ranges reserved for documentation,
-/// [Claude] benchmarks and the future.
+/// [Claude] (Tailscale networks are in 100.64.0.0/10), link-local, multicast, and the ranges reserved for
+/// [Claude] documentation, benchmarks and the future.
 pub fn is_public(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => is_public_v4(ip),

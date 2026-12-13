@@ -2,7 +2,8 @@
 //! [Claude]   POST /mcp        MCP endpoint for Claude (the custom connector); OAuth 2.1 bearer tokens only
 //! [Claude]   GET  /authorize  consent page, then GitHub sign-in; /callback finishes it (only allowed GitHub ids)
 //! [Claude]   /token, /register, /.well-known/*   OAuth endpoints, served by @cloudflare/workers-oauth-provider
-//! [Claude]   GET  /agent      WebSocket from the daemon on the browser machine (Authorization: Bearer <the agent token>)
+//! [Claude]   GET  /agent      WebSocket from the daemon on the browser machine
+//! [Claude]                    (Authorization: Bearer <the agent token>)
 //! [Claude]   GET  /health     whether the daemon is connected, when it was last seen, and whether its Chrome runs
 //! [Claude] The Durable Object Relay holds the WebSocket of the daemon and forwards each call of fetch_page to it.
 //! [Claude] The OAuth library stays JavaScript: entry.js, the main module of the Worker, runs it and hands each request

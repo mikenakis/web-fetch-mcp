@@ -1,5 +1,5 @@
-# [Claude] Web Fetch MCP: the program that runs on the browser machine (daemon, command-line tool, deploy tool), what it shares with
-# [Claude] the MCP server (the tool and the messages), and the MCP server on Cloudflare.
+# [Claude] Web Fetch MCP: the program that runs on the browser machine (daemon, command-line tool, deploy tool), what it
+# [Claude] shares with the MCP server (the tool and the messages), and the MCP server on Cloudflare.
 [workspace]
 resolver = "3"
 members = ["crates/shared", "crates/daemon", "crates/mcp-server"]

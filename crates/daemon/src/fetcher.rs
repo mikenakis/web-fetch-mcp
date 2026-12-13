@@ -1,6 +1,6 @@
-//! [Claude] What the tools `fetch_page` and `click_page` do on the browser machine: open a page in a tab and keep the tab open for
-//! [Claude] clicks, click on the page in an open tab, and answer with one piece of the Markdown of a page under a short
-//! [Claude] header.
+//! [Claude] What the tools `fetch_page` and `click_page` do on the browser machine: open a page in a tab and keep the
+//! [Claude] tab open for clicks, click on the page in an open tab, and answer with one piece of the Markdown of a page
+//! [Claude] under a short header.
 
 use crate::address::AddressPolicy;
 use crate::browser::Browser;
@@ -160,8 +160,8 @@ fn close_idle_pages(fetcher: Weak<Fetcher>, tick: Duration) {
     }
 }
 
-/// [Claude] Returns what the log says about `call`: the address, which stays on the browser machine, or the tab, but not the
-/// [Claude] content.
+/// [Claude] Returns what the log says about `call`: the address, which stays on the browser machine, or the tab, but
+/// [Claude] not the content.
 pub fn describe(call: &ToolCall) -> String {
     match call {
         ToolCall::FetchPage(FetchArgs { tab: Some(tab), start_index, raw, .. }) => {

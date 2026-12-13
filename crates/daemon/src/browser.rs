@@ -14,11 +14,12 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-/// [Claude] The most tabs that load at once: the browser machine has 2 cores, and a third page would only slow the other two.
+/// [Claude] The most tabs that load at once: on a machine with 2 cores, a third page would only slow the other two.
 pub const MAX_TABS: usize = 2;
 /// [Claude] How long a call waits for its turn while `MAX_TABS` pages load.
 /// [Claude] The Worker waits 90 s for the answer, and a page may take up to its time limit of 30 s once it has its turn,
-/// [Claude] so a call that has waited 45 s answers that the browser machine is busy, rather than letting the Worker give up on it.
+/// [Claude] so a call that has waited 45 s answers that the browser machine is busy, rather than letting the Worker give
+/// [Claude] up on it.
 pub const TURN_WAIT: Duration = Duration::from_secs(45);
 /// [Claude] How long the daemon waits before starting Chrome again after it exited, so that a Chrome that keeps failing
 /// [Claude] at its start doesn't keep the browser machine busy.
@@ -161,8 +162,8 @@ impl Browser {
         let options = &self.options;
         std::fs::create_dir_all(&options.profile_dir)
             .map_err(|e| format!("The profile folder of Chrome can't be made ({}): {e}", options.profile_dir.display()))?;
-        // [Claude] Make the profile folder owner-only, because the profile holds the cookies of the logins of the user in
-        // [Claude] plain form (`--password-store=basic`).
+        // [Claude] Make the profile folder owner-only, because the profile holds the cookies of the logins of the user
+        // [Claude] in plain form (`--password-store=basic`).
         use std::os::unix::fs::PermissionsExt as _;
         let _ = std::fs::set_permissions(&options.profile_dir, std::fs::Permissions::from_mode(0o700));
         let (chrome_reads, we_write) = pipe()?;

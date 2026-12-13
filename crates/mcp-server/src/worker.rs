@@ -51,8 +51,8 @@ async fn text_of(response: &JsValue) -> Result<String, JsValue> {
     Ok(call(response, "text", &[]).await?.as_string().unwrap_or_default())
 }
 
-/// [Claude] Asks the Durable Object Relay to run a call on the browser machine and returns its result, or the error that the
-/// [Claude] Durable Object threw.
+/// [Claude] Asks the Durable Object Relay to run a call on the browser machine and returns its result, or the error
+/// [Claude] that the Durable Object threw.
 async fn call_relay(relay: &JsValue, call: &ToolCall) -> Result<ToolResult, JsValue> {
     let body = serde_json::to_value(call).map_err(|e| JsValue::from_str(&e.to_string()))?;
     let request = relay_request("/call", Some(&body))?;

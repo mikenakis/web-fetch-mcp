@@ -1,13 +1,12 @@
 # [Claude] The virtual screen :2 on which the daemon of Web Fetch MCP shows its Chrome, with a VNC server at port 5902.
-# [Claude] Install: systemctl --user link ~/projects/web-fetch-mcp/deploy/web-fetch-screen.service
-# [Claude]          systemctl --user enable --now web-fetch-screen
+# [Claude] `web-fetch-mcp install` installs this file with @REPOSITORY@ replaced by the path of the repository.
 
 [Unit]
 Description=Virtual screen :2 with a VNC server at port 5902, for the Chrome of Web Fetch MCP
 After=network-online.target
 
 [Service]
-ExecStart=%h/projects/web-fetch-mcp/bin/web-fetch-screen
+ExecStart="@REPOSITORY@/bin/web-fetch-screen"
 # [Claude] Xvnc fails when it starts before the machine has the address it listens on (such as a Tailscale address), so
 # [Claude] it is restarted until the address is there.
 Restart=always

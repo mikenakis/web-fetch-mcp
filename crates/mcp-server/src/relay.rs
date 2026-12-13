@@ -1,6 +1,6 @@
 // [Claude] What the Durable Object Relay decides without touching the Workers runtime: its timeouts, its record of the
-// [Claude] daemon on the browser machine, and what it says when the daemon is not connected. Pure, so that tests run on the host;
-// [Claude] the Durable Object itself is in relay_object.rs.
+// [Claude] daemon on the browser machine, and what it says when the daemon is not connected.
+// [Claude] It is pure, so that tests run on the host; the Durable Object itself is in relay_object.rs.
 // Relay and timeouts borrowed from GoldenGuts/voice-bridge-claude-code-oss (MIT), bridge/worker/index.ts.
 
 use serde::{Deserialize, Serialize};

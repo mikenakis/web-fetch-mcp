@@ -1,5 +1,6 @@
 //! [Claude] What both halves of Web Fetch MCP agree on: the tool `multitool` that Claude sees, with its actions
-//! [Claude] `fetch_page` and `click_page`, the instructions of the server, and the messages between the MCP server on Cloudflare and the daemon on the browser machine over one WebSocket.
+//! [Claude] `fetch_page` and `click_page`, the instructions of the server, and the messages between the MCP server on
+//! [Claude] Cloudflare and the daemon on the browser machine over one WebSocket.
 // Shape borrowed from GoldenGuts/voice-bridge-claude-code-oss (MIT), bridge/shared/tools.ts, through Voice Control MCP.
 
 use serde::{Deserialize, Serialize};

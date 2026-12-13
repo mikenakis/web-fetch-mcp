@@ -32,8 +32,8 @@ fn truthy(value: Option<&Value>) -> bool {
 }
 
 /// [Claude] Returns the reply to one JSON-RPC message, or nothing for a notification, a response or junk.
-/// [Claude] `run_tool` runs a call on the browser machine, with arguments already checked; wrong arguments, and `list_actions`, are
-/// [Claude] answered here, so that they are answered even while the browser machine is offline.
+/// [Claude] `run_tool` runs a call on the browser machine, with arguments already checked; wrong arguments, and
+/// [Claude] `list_actions`, are answered here, so that they are answered even while the browser machine is offline.
 pub async fn handle_rpc<R>(m: &Value, run_tool: &R) -> Option<Value>
 where
     R: AsyncFn(ToolCall) -> ToolResult,

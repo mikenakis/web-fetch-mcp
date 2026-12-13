@@ -1,5 +1,5 @@
-//! [Claude] Where Web Fetch MCP keeps its things on the browser machine: the state folder (log, socket), and the profile of its
-//! [Claude] Chrome.
+//! [Claude] Where Web Fetch MCP keeps its things on the browser machine: the state folder (settings, log, socket),
+//! [Claude] and the profile of its Chrome.
 
 use std::path::{Path, PathBuf};
 
