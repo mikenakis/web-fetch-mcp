@@ -1,4 +1,5 @@
 //! [Claude] The MCP server of Web Fetch MCP: a Cloudflare Worker with one Durable Object, Relay.
+//!   GET  /           landing page; GET /favicon.svg is its logo
 //! [Claude]   POST /mcp        MCP endpoint for Claude (the custom connector); OAuth 2.1 bearer tokens only
 //! [Claude]   GET  /authorize  consent page, then GitHub sign-in; /callback finishes it (only allowed GitHub ids)
 //! [Claude]   /token, /register, /.well-known/*   OAuth endpoints, served by @cloudflare/workers-oauth-provider
@@ -19,6 +20,8 @@ pub mod relay;
 
 #[cfg(target_arch = "wasm32")]
 mod interop;
+#[cfg(target_arch = "wasm32")]
+mod landing_page;
 #[cfg(target_arch = "wasm32")]
 mod relay_object;
 #[cfg(target_arch = "wasm32")]

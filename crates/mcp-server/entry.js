@@ -86,8 +86,9 @@ export default {
   async fetch(request, env, ctx) {
     if (!env.PUBLIC_URL || !env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET || !env.ALLOWED_GITHUB_IDS) {
       const url = new URL(request.url);
-      // [Claude] The link of the daemon and health keep working; sign-in and MCP are refused until configured.
-      if (url.pathname !== "/agent" && url.pathname !== "/health") return new Response("Web Fetch MCP sign-in is not configured.", { status: 503 });
+      // [Claude] The landing page, the link of the daemon and health keep working;
+      // sign-in and MCP are refused until configured.
+      if (!["/", "/favicon.svg", "/agent", "/health"].includes(url.pathname)) return new Response("Web Fetch MCP sign-in is not configured.", { status: 503 });
       return site.fetch(request, env);
     }
     const props = testProps(request, env);
