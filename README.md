@@ -32,6 +32,11 @@ action `list_actions` describes all the others:
 
 A tab stays open for 5 minutes after the last call on it.
 
+The tool is marked read-only, so claude.ai can leave it at "always allow" without asking. Cloudflare's Browser Run MCP
+server keeps asking for permission in claude.ai even with its tools set to "always allow", because its tools carry no
+read-only hint, and the voice mode of claude.ai asks for approval on every call of a tool that is not marked read-only,
+whatever its "always allow" setting.
+
 ## How it works
 
 - **The daemon** (`crates/daemon`, the program `web-fetch-mcp`) runs on the browser machine as the systemd user
