@@ -34,7 +34,7 @@ fn truthy(value: Option<&Value>) -> bool {
 /// [Claude] Returns the reply to one JSON-RPC message, or nothing for a notification, a response or junk.
 /// [Claude] `run_tool` runs a call on the browser machine, with arguments already checked; wrong arguments, and
 /// [Claude] `list_actions`, are answered here, so that they are answered even while the browser machine is offline.
-pub async fn handle_rpc<R>(m: &Value, run_tool: &R) -> Option<Value>
+pub async fn handle_rpc<R>(public_url: &str, m: &Value, run_tool: &R) -> Option<Value>
 where
     R: AsyncFn(ToolCall) -> ToolResult,
 {
@@ -69,7 +69,7 @@ where
             ok(json!({
                 "protocolVersion": version,
                 "capabilities": { "tools": { "listChanged": false } },
-                "serverInfo": { "name": SERVER_NAME, "title": SERVER_TITLE, "version": "0.1.0" },
+                "serverInfo": { "name": SERVER_NAME, "title": SERVER_TITLE, "version": "0.1.0", "icons": icons(public_url) },
                 "instructions": server_instructions(),
             }))
         }
@@ -123,9 +123,18 @@ impl HttpReply {
     }
 }
 
+/// [Claude] Returns the icons of the server, which the Worker serves under `public_url`, the address that clients reach
+/// [Claude] it at.
+fn icons(public_url: &str) -> Value {
+    json!([
+        { "src": format!("{public_url}/favicon.svg"), "mimeType": "image/svg+xml", "sizes": ["any"] },
+        { "src": format!("{public_url}/favicon.ico"), "mimeType": "image/x-icon", "sizes": ["16x16", "32x32", "48x48"] },
+    ])
+}
+
 /// One HTTP request to the MCP endpoint, after the access check.
 /// [Claude] `body` is the text of the request body, which only a POST reads.
-pub async fn handle_mcp_http<R>(method: &str, body: &str, run_tool: &R) -> HttpReply
+pub async fn handle_mcp_http<R>(public_url: &str, method: &str, body: &str, run_tool: &R) -> HttpReply
 where
     R: AsyncFn(ToolCall) -> ToolResult,
 {
@@ -143,7 +152,7 @@ where
         Value::Array(messages) => messages.iter().collect(),
         single => vec![single],
     };
-    let replies: Vec<Value> = join_all(messages.into_iter().map(|m| handle_rpc(m, run_tool))).await.into_iter().flatten().collect();
+    let replies: Vec<Value> = join_all(messages.into_iter().map(|m| handle_rpc(public_url, m, run_tool))).await.into_iter().flatten().collect();
     match (replies.is_empty(), body.is_array()) {
         (true, _) => HttpReply { status: 202, headers: vec![], body: None },
         (false, true) => HttpReply::json(&Value::Array(replies), 200),
@@ -171,10 +180,11 @@ mod tests {
 
     #[test]
     fn mcp_initialize_tools_list_tools_call_notifications_unknown_tool() {
-        let rpc = |m: Value| block_on(handle_rpc(&m, &ran));
+        let rpc = |m: Value| block_on(handle_rpc("https://mcp.example.com", &m, &ran));
         let init = rpc(json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})).unwrap();
         assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
         assert_eq!(init["result"]["serverInfo"]["name"], "web-fetch-mcp");
+        assert_eq!(init["result"]["serverInfo"]["icons"][1]["src"], "https://mcp.example.com/favicon.ico");
         assert!(init["result"]["instructions"].as_str().unwrap().contains("list_actions"));
         let old = rpc(json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "1999"}})).unwrap();
         assert_eq!(old["result"]["protocolVersion"], "2025-11-25");
@@ -203,7 +213,7 @@ mod tests {
         assert_eq!(bad["error"]["code"], -32602);
         let unknown = rpc(json!({"jsonrpc": "2.0", "id": 6, "method": "resources/list"})).unwrap();
         assert_eq!(unknown, json!({"jsonrpc": "2.0", "id": 6, "error": {"code": -32601, "message": "Method not found: resources/list"}}));
-        let http = |method: &str, body: &str| block_on(handle_mcp_http(method, body, &ran));
+        let http = |method: &str, body: &str| block_on(handle_mcp_http("https://mcp.example.com", method, body, &ran));
         assert_eq!(http("POST", r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#).status, 202);
         assert_eq!(http("POST", "{").status, 400);
         assert_eq!(http("GET", "").status, 405);
