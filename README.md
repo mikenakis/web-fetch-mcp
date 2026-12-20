@@ -17,7 +17,7 @@ get past cookie walls and read pages that plain fetching cannot.
 >   Chrome, with all its logins. Keep `WEB_FETCH_SCREEN_ADDRESS` at `127.0.0.1` (and reach it through an SSH tunnel),
 >   or set it to an address that only your own devices reach, such as a Tailscale address.
 
-Designation: claude-first. The owner, @MikeNakis, allows Claude Code to commit and push changes to this repository without asking.
+Designation: claude-first. (Claude commits and pushes changes here without asking.)
 
 ## What it offers
 
